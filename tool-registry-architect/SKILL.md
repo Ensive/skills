@@ -43,7 +43,7 @@ Read applicable project instructions, manifests, nearby code/tests and CI. Disco
 - [ ] Validate `input` with the schema; on failure return `{ isError: true, content: "{\"error\":\"invalid_input\",...}" }` and mark non-retryable.
 - [ ] Resolve capability set from config; drop tools whose required capabilities are not granted before registration.
 - [ ] Wrap each handler in `withTimeout(signal, timeoutMs)`; propagate the linked signal into all I/O.
-- [ ] Standardize error categories: `invalid_input`, `not_found`, `forbidden`, `timeout`, `transient`, `internal`. Map to `isError: true`.
+- [ ] Standardize error categories: `invalid_input`, `not_found`, `forbidden`, `cancelled`, `timeout`, `transient`, `internal`. Map to `isError: true`; cancellation is not retryable.
 - [ ] Log allowlisted metadata such as input size; use hashes only under the project's data policy.
 - [ ] Expose provider-neutral descriptors; the provider adapter translates them to its wire schema.
 - [ ] Forbid mutation of the registry after `freeze()` is called during boot.
@@ -129,7 +129,13 @@ export class ToolRegistry {
     if (!def) return errorResult(ctx.toolCallId, "not_found");
     if (![...def.capabilities].every(cap => ctx.granted.has(cap)))
       return errorResult(ctx.toolCallId, "forbidden");
-    const parsed = def.schema.safeParse(rawInput);
+    let parsed: ReturnType<typeof def.schema.safeParse>;
+    try {
+      parsed = def.schema.safeParse(rawInput);
+    } catch {
+      // A throwing schema/refinement is an internal failure, not ordinary invalid input.
+      return errorResult(ctx.toolCallId, "internal");
+    }
     if (!parsed.success) return errorResult(ctx.toolCallId, "invalid_input");
 
     // The trusted caller supplies current request grants; object-level auth stays in its service boundary.
@@ -148,7 +154,11 @@ export class ToolRegistry {
     } finally {
       clearTimeout(timer);
       ctx.signal.removeEventListener("abort", onParent);
-      ctx.logger.info("tool_call", { name, ms: performance.now() - started, id: ctx.toolCallId });
+      try {
+        ctx.logger.info("tool_call", { name, ms: performance.now() - started, id: ctx.toolCallId });
+      } catch {
+        // This best-effort diagnostic sink must not replace a completed tool outcome.
+      }
     }
   }
 }
@@ -169,8 +179,14 @@ function errorResult(id: string, code: ToolErrorCode): NormalizedToolResult {
 }
 
 function classifyRegistryError(e: unknown): ToolErrorCode {
-  if (e instanceof Error && e.name === "AbortError") return "timeout";
-  const msg = e instanceof Error ? e.message : String(e);
+  let msg: unknown;
+  try {
+    if (e instanceof Error && e.name === "AbortError") return "timeout";
+    msg = e instanceof Error ? e.message : e;
+  } catch {
+    return "internal"; // Even an Error can have a throwing property getter.
+  }
+  if (typeof msg !== "string") return "internal";
   if (msg.includes("path outside workspace") || msg.includes("not permitted")) return "forbidden";
   if (msg.includes("ENOENT") || msg.includes("file_not_found")) return "not_found";
   if (msg.includes("EAGAIN") || msg.includes("EBUSY")) return "transient";
@@ -179,6 +195,8 @@ function classifyRegistryError(e: unknown): ToolErrorCode {
 ```
 
 This is a wiring sketch: production instrumentation must also record denied/invalid calls before these early returns. The timeout only signals cooperative handlers. A handler that ignores cancellation may keep running; bound isolated workers/processes where hard termination is required, and do not retry an unknown mutation outcome. A Node filesystem read does not become cancellable just because the context has a signal.
+
+The injected logger here is best-effort diagnostics. If policy requires a durable audit record, establish that boundary before side effects and reconcile uncertain outcomes; throwing from final logging cannot undo a completed operation.
 
 **Read-only default profile**
 
@@ -213,7 +231,7 @@ registry.freeze();
 |------|--------------|---------|----------------|
 
 ## Error taxonomy
-- invalid_input | not_found | forbidden | timeout | transient | internal
+- invalid_input | not_found | forbidden | cancelled | timeout | transient | internal
 
 ## Wiring
 - Loop consumes: NormalizedToolResult

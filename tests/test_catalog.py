@@ -99,6 +99,24 @@ class CatalogTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     catalog.read_catalog(root)
 
+    def test_owned_package_links_cannot_depend_on_ignored_resources(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            (root / ".gitignore").write_text("*.local.md\n")
+            package = root / "example"
+            package.mkdir()
+            (package / "SKILL.md").write_text("[Recipe](recipe.md)\n")
+            (package / "recipe.md").write_text("[Required context](context.local.md)\n")
+            (package / "context.local.md").write_text("# Synthetic local-only context\n")
+            # The files exist locally and form a reachable graph, but a clone loses context.
+            self.assertEqual(catalog.resource_errors(package), [])
+            errors = catalog.public_document_errors(root)
+            self.assertEqual(len(errors), 1)
+            self.assertIn("excluded from public distribution", errors[0])
+            (package / "recipe.md").write_text("# Self-contained recipe\n")
+            self.assertEqual(catalog.public_document_errors(root), [])
+
     def test_generated_docs_change_when_trigger_or_handoff_changes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

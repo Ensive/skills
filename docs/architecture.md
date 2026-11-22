@@ -16,7 +16,7 @@ Do not recursively load handoffs. Load a neighbor only when the task crosses tha
 | observability-designer | Full contract migration: browser, service and CLI sinks; TypeScript/Python context; honest usage |
 | config-and-env-designer | Full contract migration: repository discovery, TypeScript/Python loaders, client/server secrets |
 | llm-client-architect | Full contract migration: explicit provider, capabilities, retry budgets, partial streams and attribution |
-| Other nine owned names | Focused discovery/permission/handoff repairs and correction of demonstrated unsafe assumptions; retain TypeScript recipes and existing scope |
+| Other nine owned names | Focused discovery/permission/handoff repairs and correction of demonstrated unsafe assumptions; retain inline TypeScript recipes and existing scope pending [conditional recipe extraction #15](https://github.com/Ensive/skills/issues/15) |
 | frontend-contract-engineer | One focused workflow for implementing existing frontend contracts, accessible interactions and publishing layouts; React and static-site references |
 
 The TypeScript CLI, unit-test, refactoring and security names remain TypeScript-specific. Filesystem recipes remain explicitly Node/POSIX-oriented; broader OS and Python implementations require further verification. Python support is concentrated where service testing, configuration, clients and instrumentation need it.

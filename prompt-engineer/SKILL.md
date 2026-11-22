@@ -107,7 +107,7 @@ See typescript-security-auditor for the broader threat model (prompt injection, 
 - **Duplicating entire skill docs in system prompt** — token waste; reference behaviors briefly.
 - **Listing capability flags (`read`/`write`/`exec`/`network`) in the system prompt** — drifts from registry gating; tool-registry-architect owns allowlists.
 - **Exposing secret values in examples** — training leakage; use placeholders.
-- **Concatenating untrusted text directly into the system prompt body** — indirect prompt injection; always fence with a stable delimiter and declare the fence as data.
+- **Concatenating untrusted text directly into the system prompt body** — keep it in lower-trust data channels; delimit provenance and enforce authorization and output validation in code.
 
 ## Output format
 

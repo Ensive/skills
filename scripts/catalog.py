@@ -143,8 +143,7 @@ def public_document_errors(root: Path) -> list[str]:
         public.update(parent.resolve() for parent in path.parents if parent.is_relative_to(root))
     errors = [f"{path}: ignored file is tracked; remove it from the index" for path in sorted(ignored)]
     for path in sorted(files):
-        relative = path.relative_to(root)
-        if path.suffix == ".md" and (len(relative.parts) == 1 or relative.parts[0] in {"docs", "tests"}):
+        if path.suffix == ".md":
             if not path.is_file():
                 errors.append(f"{path}: tracked documentation is missing")
             else:

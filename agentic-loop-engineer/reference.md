@@ -41,6 +41,7 @@ Registry error codes (`tool-registry-architect` § Error taxonomy):
 | `invalid_input` | fatal | no |
 | `not_found` | fatal | no |
 | `forbidden` | fatal | no |
+| `cancelled` | fatal | no; preserve the caller's cancellation/termination reason |
 | `timeout` | uncertain | only after proving repetition safe and reconciling possible effects |
 | `transient` | candidate | only if idempotent or protected by an effective idempotency mechanism |
 | `internal` | fatal | no |

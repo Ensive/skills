@@ -86,13 +86,13 @@ async function main(): Promise<void> {
 ```typescript
 for (const stream of [process.stdout, process.stderr] as const) {
   stream.on("error", (err: NodeJS.ErrnoException) => {
-    if (err.code === "EPIPE") process.exit(0);
-    else { process.exitCode = 1; /* report safely or invoke project error handler */ }
+    if (err.code === "EPIPE") process.exit(process.exitCode ?? 0);
+    else { process.exitCode = process.exitCode || 1; /* preserve prior failure/signal status */ }
   });
 }
 ```
 
-Install this before any output. Pipelines like `mycli --help | head -n 1` now exit `0` silently instead of crashing with `ERR_STREAM_DESTROYED`/EPIPE.
+Install this before any output. Pipelines like `mycli --help | head -n 1` exit `0` silently on EPIPE when no failure is already selected. A prior failure or shutdown status survives output errors.
 
 **Signal-safe shutdown**
 
@@ -117,8 +117,8 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
 async function main(): Promise<void> { /* ... */ }
 
 main().catch((err) => {
+  process.exitCode = process.exitCode || 1; // Preserve a prior failure or signal status.
   console.error(err instanceof Error ? err.message : String(err));
-  process.exitCode ??= 1; // Preserve a signal status already selected by shutdown.
 });
 ```
 

@@ -4,6 +4,8 @@ Read [AGENTS.md](AGENTS.md), the [router](docs/router.md), [boundaries](docs/bou
 
 Keep purpose, discovery, workflow, outputs, permissions/fallback, acceptance and handoffs in the entrypoint. Move lengthy recipes into local references and link them conditionally. Copy neither private project context nor third-party skill content into the owned distribution. Use synthetic credentials/data and record provenance.
 
+The nine skills marked `portability` in `catalog.json` retain inline recipes during this bounded migration. Focused corrections may stay there until [recipe extraction #15](https://github.com/Ensive/skills/issues/15); new skills and substantial workflow rewrites follow the reference rule above. Preserve executable recipe coverage when moving code. See [migration coverage](docs/architecture.md#workflow-coverage).
+
 After editing descriptions, triggers or handoffs, run `python3 scripts/catalog.py --write` and inspect the generated README/router/boundary diff. Then run `python3 scripts/catalog.py` and `python3 -m unittest discover -s tests -v`. Add positive, adjacent-negative and missing-context requests for migrated contracts. Deterministic tests validate packaging and executable fixtures; model evaluations need separate recorded artifacts and a common rubric.
 
 Stage explicit owned paths, never `git add .`: ignored local installations remain untracked. Review the staged diff for private data, generated caches and unexpected files. Do not add a license to contributed or third-party work without the owner's decision and provenance review.

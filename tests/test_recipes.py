@@ -15,17 +15,27 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def recipe(skill, marker):
     blocks = re.findall(r"```typescript\n(.*?)\n```", (ROOT / skill / "SKILL.md").read_text(), re.S)
-    return next(block for block in blocks if marker in block)
+    matches = [block for block in blocks if marker in block]
+    if len(matches) != 1:
+        raise ValueError(f"{skill}: expected one recipe containing {marker!r}, found {len(matches)}")
+    return matches[0]
+
+
+class RecipeSelectionTests(unittest.TestCase):
+    def test_missing_and_ambiguous_markers_fail_instead_of_running_wrong_code(self):
+        for marker in ['__missing_fixture_marker__', 'async function main()']:
+            with self.subTest(marker=marker), self.assertRaisesRegex(ValueError, 'expected one recipe'):
+                recipe('typescript-cli-architect', marker)
 
 
 @unittest.skipUnless(shutil.which("node"), "Node 22.6+ unavailable")
 class RecipeTests(unittest.TestCase):
-    def run_recipe(self, source):
+    def run_recipe(self, source, timeout=9):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'recipe.ts'
             path.write_text(source)
             return subprocess.run(['node', '--experimental-strip-types', str(path)],
-                                  capture_output=True, text=True, timeout=9)
+                                  capture_output=True, text=True, timeout=timeout)
 
     def test_model_facing_errors_never_echo_handler_or_validation_values(self):
         source = recipe('tool-registry-architect', 'export class ToolRegistry')
@@ -64,10 +74,89 @@ console.log("public errors, authorization, cancellation and success passed");
         result = self.run_recipe(source + '\n' + driver)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_error_classification_handles_arbitrary_thrown_values(self):
+        source = recipe('tool-registry-architect', 'export class ToolRegistry')
+        driver = r'''
+import assert from "node:assert/strict";
+const secret = "SYNTHETIC_CREDENTIAL_814";
+const registry = new ToolRegistry(new Set(["read"]));
+const ctx = {signal:new AbortController().signal, granted:new Set(["read"]),
+  workspaceRoot:"/synthetic", toolCallId:"fixture", logger:{info(){}}};
+const malformedError = new Error();
+Object.defineProperty(malformedError, "message", {value: {secret}});
+const unreadableError = new Error();
+Object.defineProperty(unreadableError, "message", {get(){throw new Error(secret);}});
+for (const value of [Object.create(null), {toString(){throw new Error(secret);}},
+                     malformedError, unreadableError]) {
+  registry.register({name:"throwing", description:"synthetic", capabilities:new Set(["read"]),
+    timeoutMs:20, schema:{safeParse:(data)=>({success:true,data})},
+    handler:async()=>{throw value;}});
+  const result = await registry.run("throwing", {}, ctx);
+  assert.equal(result.isError, true);
+  assert.equal(JSON.parse(result.content).error, "internal");
+  assert.ok(!result.content.includes(secret));
+}
+'''
+        result = self.run_recipe(source + '\n' + driver)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_stream_errors_preserve_prior_failure_or_signal_status(self):
+        streams = recipe('typescript-cli-architect', 'for (const stream of')
+        shutdown = recipe('typescript-cli-architect', 'const ac = new AbortController')
+        for signal, expected in [(None, 0), ('SIGINT', 130), ('SIGTERM', 143)]:
+            for code in ['EPIPE', 'EIO']:
+                for stream in ['stdout', 'stderr']:
+                    with self.subTest(signal=signal, error=code, stream=stream):
+                        driver = f'process.emit("{signal}");\n' if signal else ''
+                        driver += f'process.{stream}.emit("error", Object.assign(new Error("synthetic"), {{code:"{code}"}}));'
+                        result = self.run_recipe(streams + '\n' + shutdown + '\n' + driver)
+                        status = expected if signal or code == 'EPIPE' else 1
+                        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        result = self.run_recipe(streams + '\nprocess.exitCode=2;\n'
+                                 'process.stdout.emit("error", Object.assign(new Error("synthetic"), {code:"EPIPE"}));')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+
+    def test_validation_and_diagnostic_failures_preserve_safe_outcomes(self):
+        source = recipe('tool-registry-architect', 'export class ToolRegistry')
+        driver = r'''
+import assert from "node:assert/strict";
+const secret = "SYNTHETIC_CREDENTIAL_815";
+const registry = new ToolRegistry(new Set(["read"]));
+const ctx = {signal:new AbortController().signal, granted:new Set(["read"]),
+  workspaceRoot:"/synthetic", toolCallId:"fixture", logger:{info(){throw new Error(secret);}}};
+let calls = 0;
+const base = {description:"synthetic", capabilities:new Set(["read"]), timeoutMs:20,
+  schema:{safeParse:(data)=>({success:true,data})}};
+registry.register({...base, name:"refinement", schema:{safeParse(){throw new Error(secret);}},
+  handler:async()=>{calls++; return "must not run";}});
+const invalid = await registry.run("refinement", {}, ctx);
+assert.equal(JSON.parse(invalid.content).error, "internal");
+assert.ok(!invalid.content.includes(secret));
+assert.equal(calls, 0);
+registry.register({...base, name:"ok", handler:async()=>{calls++; return "completed";}});
+assert.deepEqual(await registry.run("ok", {}, ctx), {id:"fixture", content:"completed", isError:false});
+assert.equal(calls, 1);
+registry.register({...base, name:"failed", handler:async()=>{throw new Error(secret);}});
+const failed = await registry.run("failed", {}, ctx);
+assert.equal(JSON.parse(failed.content).error, "internal");
+assert.ok(!failed.content.includes(secret));
+'''
+        result = self.run_recipe(source + '\n' + driver)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_main_failure_is_nonzero_and_preserves_existing_status(self):
+        boundary = recipe('typescript-cli-architect', 'main().catch')
+        boundary = boundary.replace('/* ... */', 'throw new Error("synthetic failure");')
+        for prior in [None, 0, 2, 130, 143]:
+            with self.subTest(prior=prior):
+                source = f'process.exitCode={prior};\n' if prior is not None else ''
+                result = self.run_recipe(source + boundary)
+                self.assertEqual(result.returncode, prior or 1, result.stdout + result.stderr)
+
     @unittest.skipUnless(os.name == 'posix', 'POSIX signals unavailable')
     def test_signal_exit_codes_for_cooperative_and_stuck_cleanup(self):
         source = recipe('typescript-cli-architect', 'const ac = new AbortController')
-        boundary = recipe('typescript-cli-architect', 'async function main()')
+        boundary = recipe('typescript-cli-architect', 'main().catch')
         for sig, expected in [('SIGINT', 130), ('SIGTERM', 143)]:
             for cooperative in [True, False]:
                 with self.subTest(signal=sig, cooperative=cooperative):
@@ -77,5 +166,6 @@ console.log("public errors, authorization, cancellation and success passed");
     clearInterval(keepAlive); reject(new Error("synthetic abort"));
   },{once:true}));''') if cooperative else ''
                     driver = f'const keepAlive=setInterval(()=>{{}},50);\n{main}\nsetImmediate(()=>process.kill(process.pid,"{sig}"));'
-                    result = self.run_recipe(source + '\n' + driver)
+                    # Cooperative cleanup must exit before the recipe's five-second fallback.
+                    result = self.run_recipe(source + '\n' + driver, timeout=3 if cooperative else 9)
                     self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
