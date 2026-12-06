@@ -68,7 +68,7 @@ export interface ToolContext {
   signal: AbortSignal;
   granted: ReadonlySet<Capability>;
   workspaceRoot: string;
-  logger: { info: (msg: string, fields?: object) => void };
+  logger: { info: (msg: string, fields?: object) => void | Promise<void> };
   toolCallId: string;
 }
 
@@ -155,7 +155,9 @@ export class ToolRegistry {
       clearTimeout(timer);
       ctx.signal.removeEventListener("abort", onParent);
       try {
-        ctx.logger.info("tool_call", { name, ms: performance.now() - started, id: ctx.toolCallId });
+        void Promise.resolve(ctx.logger.info("tool_call", {
+          name, ms: performance.now() - started, id: ctx.toolCallId,
+        })).catch(() => { /* Best-effort asynchronous sink failure is contained too. */ });
       } catch {
         // This best-effort diagnostic sink must not replace a completed tool outcome.
       }

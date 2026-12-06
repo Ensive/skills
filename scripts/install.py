@@ -7,7 +7,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from catalog import NAME, metadata, read_catalog, resource_errors
+from catalog import NAME, distribution_paths, metadata, read_catalog, resource_errors
 
 
 def selection(catalog: dict, skills: list[str], bundles: list[str]) -> list[str]:
@@ -34,7 +34,8 @@ def selection(catalog: dict, skills: list[str], bundles: list[str]) -> list[str]
     return sorted(selected)
 
 
-def plan(source: Path, destination: Path, names: list[str], remove: bool = False):
+def plan(source: Path, destination: Path, names: list[str], remove: bool = False,
+         *, public_paths: set[Path] | None = None):
     if not source.is_absolute() or not destination.is_absolute():
         raise ValueError("--source and --dest must be absolute paths")
     # Reject symlink ancestors: an explicit destination must not redirect writes.
@@ -58,7 +59,7 @@ def plan(source: Path, destination: Path, names: list[str], remove: bool = False
                 raise ValueError(f"missing or indirect owned source: {target}")
             if metadata((target / "SKILL.md").read_text())["name"] != name:
                 raise ValueError(f"source metadata does not match: {name}")
-            problems = resource_errors(target)
+            problems = resource_errors(target, public_paths)
             if problems:
                 raise ValueError("; ".join(problems))
         ours = link.is_symlink() and Path(os.path.abspath(link.parent / os.readlink(link))) == target
@@ -106,7 +107,9 @@ def main():
             names = sorted(set(args.skill))
         else:
             names = selection(read_catalog(args.source), args.skill, args.bundle)
-        operations = plan(args.source, args.dest, names, args.remove)
+        # Use the same distribution boundary as validation, without requiring unrelated skills to pass.
+        public_paths = None if args.remove else distribution_paths(args.source)[2]
+        operations = plan(args.source, args.dest, names, args.remove, public_paths=public_paths)
         try:
             sha = subprocess.check_output(["git", "-C", str(args.source), "rev-parse", "HEAD"], text=True, stderr=subprocess.PIPE).strip()
             dirty = str(bool(subprocess.check_output(["git", "-C", str(args.source), "status", "--porcelain"], text=True, stderr=subprocess.PIPE).strip())).lower()

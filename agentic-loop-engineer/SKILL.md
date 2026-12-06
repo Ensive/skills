@@ -154,19 +154,17 @@ function classify(result: NormalizedToolResult): ToolOutcome {
 }
 
 async function runWithRetry(
-  tc: NormalizedToolCall,
   run: () => Promise<NormalizedToolResult>,
   safeToRepeat: boolean,
 ): Promise<NormalizedToolResult> {
+  // MAX_TOOL_RETRIES is a validated nonnegative integer, excluding the initial call.
   // Sketch: project sleep must support cancellation and the remaining deadline.
-  let attempt = 0;
-  while (attempt < MAX_TOOL_RETRIES) {
+  for (let retries = 0; ; retries++) {
     const result = await run();
     const outcome = classify(result);
-    if (outcome !== "retryable" || !safeToRepeat) return result;
-    await sleep(delayMs(attempt++));
+    if (outcome !== "retryable" || !safeToRepeat || retries >= MAX_TOOL_RETRIES) return result;
+    await sleep(delayMs(retries));
   }
-  return { id: tc.id, content: JSON.stringify({ error: "transient", message: "retries exhausted" }), isError: true };
 }
 ```
 

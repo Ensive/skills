@@ -117,6 +117,21 @@ class CatalogTests(unittest.TestCase):
             (package / "recipe.md").write_text("# Self-contained recipe\n")
             self.assertEqual(catalog.public_document_errors(root), [])
 
+    def test_catalog_requires_and_bundles_must_be_lists_of_names(self):
+        for field in ['requires', 'bundle']:
+            for value in [{}, {'a': None}, 'a', None, [None], [1]]:
+                with self.subTest(field=field, value=value), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp)
+                    manifest = {'schema_version':1, 'skills':[{'name':'a','requires':[]}],
+                                'bundles':{'all':['a']}}
+                    if field == 'requires':
+                        manifest['skills'][0]['requires'] = value
+                    else:
+                        manifest['bundles']['all'] = value
+                    (root / 'catalog.json').write_text(json.dumps(manifest))
+                    with self.assertRaises(ValueError):
+                        catalog.read_catalog(root)
+
     def test_generated_docs_change_when_trigger_or_handoff_changes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -227,6 +242,36 @@ class InstallTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             install.plan(source, destination, ["integration-tester"])
         self.assertFalse(destination.exists())
+
+    def test_cli_rejects_references_to_ignored_files_before_linking(self):
+        source = self.base / 'source'
+        source.mkdir()
+        shutil.copytree(ROOT / 'integration-tester', source / 'integration-tester')
+        shutil.copy2(ROOT / 'catalog.json', source / 'catalog.json')
+        (source / '.gitignore').write_text('*.pyc\n')
+        hidden = source / 'integration-tester/hidden.pyc'
+        hidden.write_text('synthetic ignored data')
+        reference = source / 'integration-tester/references/python.md'
+        original = reference.read_text()
+        reference.write_text(original + '\n[Required fixture](../hidden.pyc)\n')
+        subprocess.run(['git', 'init', '-q', str(source)], check=True)
+        subprocess.run(['git', 'add', '--', '.gitignore', 'catalog.json', 'integration-tester'], cwd=source, check=True)
+        subprocess.run(['git', '-c', 'user.name=Synthetic Fixture', '-c', 'user.email=fixture@example.invalid',
+                        'commit', '-qm', 'Synthetic source'], cwd=source, check=True)
+        destination = self.base / 'target'
+        command = [sys.executable, str(ROOT / 'scripts/install.py'), '--source', str(source),
+                   '--dest', str(destination), '--skill', 'integration-tester']
+        for options in [[], ['--apply']]:
+            with self.subTest(options=options):
+                result = subprocess.run(command + options, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn('excluded from public distribution', result.stderr)
+                self.assertFalse(destination.exists())
+        # A dirty but otherwise valid package is still usable during local development.
+        reference.write_text(original)
+        result = subprocess.run(command + ['--apply'], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((destination / 'integration-tester').is_symlink())
 
     def test_bundle_installs_without_optional_neighbors(self):
         names = install.selection(catalog.read_catalog(), [], ["service-foundation"])

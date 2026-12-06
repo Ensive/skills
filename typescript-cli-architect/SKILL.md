@@ -81,24 +81,21 @@ async function main(): Promise<void> {
 
 `--help` and `--version` are not errors: write to stdout, return from `main`, and let `process.exitCode` stay at the default `0`. Do not call `process.exit` here — it skips pending stream flushes.
 
-**EPIPE safety on stdout/stderr**
-
-```typescript
-for (const stream of [process.stdout, process.stderr] as const) {
-  stream.on("error", (err: NodeJS.ErrnoException) => {
-    if (err.code === "EPIPE") process.exit(process.exitCode ?? 0);
-    else { process.exitCode = process.exitCode || 1; /* preserve prior failure/signal status */ }
-  });
-}
-```
-
-Install this before any output. Pipelines like `mycli --help | head -n 1` exit `0` silently on EPIPE when no failure is already selected. A prior failure or shutdown status survives output errors.
-
-**Signal-safe shutdown**
+**EPIPE safety and signal-safe shutdown**
 
 ```typescript
 const ac = new AbortController();
 let shuttingDown = false;
+
+for (const stream of [process.stdout, process.stderr] as const) {
+  stream.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code === "EPIPE") {
+      // An active shutdown owns cleanup and its bounded forced exit.
+      if (!shuttingDown) process.exit(process.exitCode ?? 0);
+    } else { process.exitCode = process.exitCode || 1; /* preserve prior failure/signal status */ }
+  });
+}
+
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => {
     if (shuttingDown) return;
@@ -111,6 +108,8 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
 }
 ```
 
+Install these handlers together before output or work. Pipelines like `mycli --help | head -n 1` exit `0` silently on EPIPE when no failure is already selected. During signal shutdown, output errors preserve the chosen status and allow cooperative cleanup to finish within the five-second cap.
+
 **Exit code at boundary**
 
 ```typescript
@@ -118,7 +117,11 @@ async function main(): Promise<void> { /* ... */ }
 
 main().catch((err) => {
   process.exitCode = process.exitCode || 1; // Preserve a prior failure or signal status.
-  console.error(err instanceof Error ? err.message : String(err));
+  try {
+    console.error(err instanceof Error ? err.message : typeof err === "string" ? err : "Command failed.");
+  } catch {
+    // Error getters and diagnostic sinks must not replace the selected exit status.
+  }
 });
 ```
 

@@ -50,6 +50,8 @@ Review the printed source, revision, dirty state and links. Repeat with `--apply
 
 Each link exposes the full skill directory including references. Required sibling dependencies, if later introduced, are expanded from the manifest and checked for cycles. Optional neighbors are not installed automatically. A standalone skill uses the project's own contracts and can proceed without its neighbors.
 
+Installation checks the selected packages against Git's distribution paths and rejects references to ignored resources, including non-Markdown assets. Dirty, nonignored development files remain allowed and are reported by the dirty flag. A directory link does not filter its contents: keep private context outside owned skill folders, and use a clean reviewed checkout for reproducible installations.
+
 The same command is repeatable: matching links are unchanged. An existing folder, broken/foreign link or different source is a conflict. The installer preflights the whole selection before writing and never replaces conflicting files. Destination symlink ancestors are rejected. This is a local trusted-directory tool, not a defense against another process racing to replace ancestors.
 
 ## Verify, update and remove

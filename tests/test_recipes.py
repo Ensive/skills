@@ -100,19 +100,93 @@ for (const value of [Object.create(null), {toString(){throw new Error(secret);}}
         result = self.run_recipe(source + '\n' + driver)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_async_diagnostic_failure_does_not_escape_completed_tool(self):
+        source = recipe('tool-registry-architect', 'export class ToolRegistry')
+        driver = r'''
+import assert from "node:assert/strict";
+const registry = new ToolRegistry(new Set(["read"]));
+const ctx = {signal:new AbortController().signal, granted:new Set(["read"]),
+  toolCallId:"fixture", workspaceRoot:"/synthetic",
+  logger:{async info(){throw new Error("SYNTHETIC_DIAGNOSTIC_SECRET");}}};
+registry.register({name:"ok", description:"synthetic", capabilities:new Set(["read"]),
+  timeoutMs:20, schema:{safeParse:(data)=>({success:true,data})}, handler:async()=>"completed"});
+assert.deepEqual(await registry.run("ok", {}, ctx), {id:"fixture",content:"completed",isError:false});
+await new Promise(resolve=>setImmediate(resolve));
+'''
+        result = self.run_recipe(source + '\n' + driver)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn('SYNTHETIC_DIAGNOSTIC_SECRET', result.stderr)
+
+    def test_epipe_during_shutdown_allows_cooperative_cleanup(self):
+        source = recipe('typescript-cli-architect', 'const ac = new AbortController')
+        for signal, expected in [('SIGINT', 130), ('SIGTERM', 143)]:
+            for stream in ['stdout', 'stderr']:
+                with self.subTest(signal=signal, stream=stream):
+                    driver = f'''
+const keepAlive=setInterval(()=>{{}},50);
+ac.signal.addEventListener("abort",()=>setTimeout(()=>{{
+  clearInterval(keepAlive);
+  console.log("cleanup-complete");
+}},50),{{once:true}});
+process.emit("{signal}");
+process.{stream}.emit("error",Object.assign(new Error("synthetic"),{{code:"EPIPE"}}));
+'''
+                    result = self.run_recipe(source + '\n' + driver, timeout=3)
+                    self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                    self.assertIn('cleanup-complete', result.stdout)
+
+    def test_main_non_string_rejections_preserve_signal_status(self):
+        boundary = recipe('typescript-cli-architect', 'main().catch')
+        for thrown in ['Object.create(null)', '{toString(){throw new Error("coercion failed");}}',
+                       'Object.defineProperty(new Error(), "message", {get(){throw new Error("getter failed");}})']:
+            for prior in [130, 143]:
+                with self.subTest(thrown=thrown, prior=prior):
+                    main = boundary.replace('/* ... */', f'throw {thrown};')
+                    result = self.run_recipe(f'process.exitCode={prior};\n' + main)
+                    self.assertEqual(result.returncode, prior, result.stdout + result.stderr)
+
+    def test_retry_budget_counts_retries_after_the_initial_call(self):
+        source = recipe('agentic-loop-engineer', 'async function runWithRetry')
+        driver = r'''
+import assert from "node:assert/strict";
+const tc={id:"fixture",name:"synthetic",input:{}};
+const transient={id:tc.id,isError:true,content:JSON.stringify({error:"transient"})};
+const success={id:tc.id,isError:false,content:"completed"};
+let MAX_TOOL_RETRIES=0;
+let calls=0;
+const waits=[];
+const delayMs=(retry)=>retry+1;
+const sleep=async(ms)=>{waits.push(ms);};
+assert.equal(await runWithRetry(async()=>{calls++;return transient;},true),transient);
+assert.equal(calls,1); assert.deepEqual(waits,[]);
+MAX_TOOL_RETRIES=1; calls=0;
+assert.equal(await runWithRetry(async()=>++calls===1?transient:success,true),success);
+assert.equal(calls,2); assert.deepEqual(waits,[1]);
+calls=0; waits.length=0;
+assert.equal(await runWithRetry(async()=>{calls++;return transient;},true),transient);
+assert.equal(calls,2); assert.deepEqual(waits,[1]);
+for (const [result,safe] of [[transient,false],
+  [{...transient,content:JSON.stringify({error:"cancelled"})},true]]) {
+  calls=0; waits.length=0;
+  assert.equal(await runWithRetry(async()=>{calls++;return result;},safe),result);
+  assert.equal(calls,1); assert.deepEqual(waits,[]);
+}
+'''
+        result = self.run_recipe(source + '\n' + driver)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_stream_errors_preserve_prior_failure_or_signal_status(self):
-        streams = recipe('typescript-cli-architect', 'for (const stream of')
-        shutdown = recipe('typescript-cli-architect', 'const ac = new AbortController')
+        lifecycle = recipe('typescript-cli-architect', 'const ac = new AbortController')
         for signal, expected in [(None, 0), ('SIGINT', 130), ('SIGTERM', 143)]:
             for code in ['EPIPE', 'EIO']:
                 for stream in ['stdout', 'stderr']:
                     with self.subTest(signal=signal, error=code, stream=stream):
                         driver = f'process.emit("{signal}");\n' if signal else ''
                         driver += f'process.{stream}.emit("error", Object.assign(new Error("synthetic"), {{code:"{code}"}}));'
-                        result = self.run_recipe(streams + '\n' + shutdown + '\n' + driver)
+                        result = self.run_recipe(lifecycle + '\n' + driver)
                         status = expected if signal or code == 'EPIPE' else 1
                         self.assertEqual(result.returncode, status, result.stdout + result.stderr)
-        result = self.run_recipe(streams + '\nprocess.exitCode=2;\n'
+        result = self.run_recipe(lifecycle + '\nprocess.exitCode=2;\n'
                                  'process.stdout.emit("error", Object.assign(new Error("synthetic"), {code:"EPIPE"}));')
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
 

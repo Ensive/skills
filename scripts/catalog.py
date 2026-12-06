@@ -60,8 +60,16 @@ def section(text: str, title: str) -> str:
 
 def read_catalog(root: Path = ROOT) -> dict:
     catalog = json.loads((root / "catalog.json").read_text())
-    if catalog.get("schema_version") != 1:
+    if not isinstance(catalog, dict) or catalog.get("schema_version") != 1:
         raise ValueError("unsupported catalog version")
+    if not isinstance(catalog.get("skills"), list) or not isinstance(catalog.get("bundles"), dict):
+        raise ValueError("skills must be a list and bundles must be an object")
+    for item in catalog["skills"]:
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+            raise ValueError("each skill must be an object with a string name")
+        required = item.get("requires")
+        if not isinstance(required, list) or any(not isinstance(n, str) for n in required):
+            raise ValueError(f"{item['name']}: requires must be a list of skill names")
     names = [item["name"] for item in catalog["skills"]]
     if len(names) != len(set(names)):
         raise ValueError("duplicate catalog skill")
@@ -87,7 +95,8 @@ def read_catalog(root: Path = ROOT) -> dict:
     for name in names:
         visit(name)
     for bundle, members in catalog["bundles"].items():
-        if not NAME.fullmatch(bundle) or not members or any(n not in graph for n in members):
+        if (not NAME.fullmatch(bundle) or not isinstance(members, list) or not members
+                or any(not isinstance(n, str) or n not in graph for n in members)):
             raise ValueError(f"invalid bundle: {bundle}")
     return catalog
 
@@ -129,8 +138,9 @@ def check_links(path: Path, boundary: Path, public_paths: set[Path] | None = Non
     return errors
 
 
-def public_document_errors(root: Path) -> list[str]:
-    """Ignore local evidence, but reject published links to it and tracked ignores."""
+def distribution_paths(root: Path) -> tuple[set[Path], set[Path], set[Path]]:
+    """Return public files, tracked ignores, and allowed file/directory link targets."""
+    root = root.resolve()
     def git_paths(*args):
         result = subprocess.run(["git", "ls-files", "-z", *args], cwd=root,
                                 capture_output=True, text=True, check=True)
@@ -141,6 +151,12 @@ def public_document_errors(root: Path) -> list[str]:
     public = {path.resolve() for path in files}
     for path in files:
         public.update(parent.resolve() for parent in path.parents if parent.is_relative_to(root))
+    return files, ignored, public
+
+
+def public_document_errors(root: Path) -> list[str]:
+    """Ignore local evidence, but reject published links to it and tracked ignores."""
+    files, ignored, public = distribution_paths(root)
     errors = [f"{path}: ignored file is tracked; remove it from the index" for path in sorted(ignored)]
     for path in sorted(files):
         if path.suffix == ".md":
@@ -151,7 +167,7 @@ def public_document_errors(root: Path) -> list[str]:
     return errors
 
 
-def resource_errors(directory: Path) -> list[str]:
+def resource_errors(directory: Path, public_paths: set[Path] | None = None) -> list[str]:
     """Validate package links and actual Markdown reachability from SKILL.md."""
     errors = []
     documents = {}
@@ -160,7 +176,9 @@ def resource_errors(directory: Path) -> list[str]:
             errors.append(f"{path}: symlink inside owned package")
         elif path.is_file() and path.suffix == ".md":
             documents[path.resolve()] = path
-            errors.extend(check_links(path, directory))
+            if public_paths is not None and path.resolve() not in public_paths:
+                errors.append(f"{path}: resource excluded from public distribution")
+            errors.extend(check_links(path, directory, public_paths))
     pending, visited = [(directory / "SKILL.md").resolve()], set()
     while pending:
         path = pending.pop()
