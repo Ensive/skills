@@ -34,6 +34,18 @@ def selection(catalog: dict, skills: list[str], bundles: list[str]) -> list[str]
     return sorted(selected)
 
 
+def matches_source(link: Path, target: Path) -> bool:
+    if not link.is_symlink():
+        return False
+    stored = link.readlink()
+    if stored == target:
+        return True  # Installer-created absolute link, even after the checkout is gone.
+    # A hand-created equivalent must actually work. Collapsing ".." across a
+    # symlink or missing directory can otherwise misidentify a foreign link.
+    return (Path(os.path.abspath(link.parent / stored)) == target
+            and link.exists() and link.resolve(strict=True) == target)
+
+
 def plan(source: Path, destination: Path, names: list[str], remove: bool = False,
          *, public_paths: set[Path] | None = None):
     if not source.is_absolute() or not destination.is_absolute():
@@ -62,7 +74,7 @@ def plan(source: Path, destination: Path, names: list[str], remove: bool = False
             problems = resource_errors(target, public_paths)
             if problems:
                 raise ValueError("; ".join(problems))
-        ours = link.is_symlink() and Path(os.path.abspath(link.parent / os.readlink(link))) == target
+        ours = matches_source(link, target)
         if (link.exists() or link.is_symlink()) and not ours:
             raise ValueError(f"conflict: {link}; preserve it and reconcile manually")
         action = ("unlink" if ours else "absent") if remove else ("unchanged" if ours else "link")
@@ -78,14 +90,14 @@ def apply(operations):
             if action == "link":
                 link.parent.mkdir(parents=True, exist_ok=True)
                 link.symlink_to(target, target_is_directory=True)
-                created.append(link)
+                created.append((link, target))
             elif action == "unlink":
-                if not link.is_symlink() or Path(os.path.abspath(link.parent / os.readlink(link))) != target:
+                if not matches_source(link, target):
                     raise ValueError(f"link changed since preview: {link}")
                 link.unlink()
     except (OSError, ValueError):
-        for link in created:
-            if link.is_symlink() and link.resolve() == dict((l, t) for _, l, t in operations)[link]:
+        for link, target in created:
+            if matches_source(link, target):
                 link.unlink()
         raise
 
@@ -112,7 +124,11 @@ def main():
         operations = plan(args.source, args.dest, names, args.remove, public_paths=public_paths)
         try:
             sha = subprocess.check_output(["git", "-C", str(args.source), "rev-parse", "HEAD"], text=True, stderr=subprocess.PIPE).strip()
-            dirty = str(bool(subprocess.check_output(["git", "-C", str(args.source), "status", "--porcelain"], text=True, stderr=subprocess.PIPE).strip())).lower()
+            status = subprocess.check_output(
+                ["git", "-C", str(args.source), "status", "--porcelain", "--untracked-files=normal"],
+                text=True, stderr=subprocess.PIPE,
+            )
+            dirty = str(bool(status.strip())).lower()
         except (OSError, subprocess.CalledProcessError):
             if not args.remove:
                 raise
