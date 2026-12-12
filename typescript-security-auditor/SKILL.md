@@ -51,44 +51,9 @@ Read applicable project instructions, manifests, nearby code/tests and CI. Disco
 - [ ] Confirm security headers and cookie flags for any HTTP surface.
 - [ ] Record severity (critical/high/medium/low/info) and exploitability per finding.
 
-## Patterns
+## Implementation examples
 
-**Parameterized query (SQL)**
-
-```typescript
-const row = await db.query("SELECT * FROM users WHERE id = $1", [userId]);
-```
-
-**Safe path join under workspace root**
-
-Review the project's existing filesystem guard; optional secure-filesystem-access guidance owns implementation recipes, not an importable runtime. Assess the actual threat model and supported OS primitives; an fd stat alone does not prove containment across mutable ancestor directories.
-
-**Safe parse before merge (prototype pollution)**
-
-`JSON.parse` preserves an own `__proto__` key. Risk arises when later merging into objects with prototype setters or otherwise traversing attacker-controlled keys. Validate allowed fields before use.
-
-```typescript
-const parsed = JSON.parse(raw) as unknown;
-const safe = MySchema.parse(parsed); // Zod/TypeBox — preferred
-// Or: Object.assign(Object.create(null), parsed as Record<string, unknown>);
-// structuredClone is for deep-copying already-validated objects, not pollution defense.
-```
-
-**SSRF guard on outbound URL**
-
-```typescript
-const host = new URL(url).hostname;
-if (isPrivateOrMetadataHost(host)) throw new Error("blocked host");
-// Sketch only: also constrain scheme/port, resolve and validate all addresses,
-// enforce the selected destination at connect time, and recheck every redirect.
-```
-
-**Secret from env only**
-
-```typescript
-const apiKey = process.env.API_KEY;
-if (!apiKey) throw new Error("API_KEY required");
-```
+When reviewing database, path, input, network or secret boundaries, compare the affected code with the [TypeScript examples](reference.md). Verify findings against the actual trust boundary and deployed controls.
 
 ## Anti-patterns
 
@@ -142,7 +107,7 @@ Do not merge FS threat tables verbatim into Findings; translate each `gap` row i
 - Ask which deployment model (local CLI, server, edge) and trust boundaries if unclear.
 - Ask whether third-party APIs or user-uploaded files are in scope before deep SSRF/upload review.
 - Proceed with static review when code is available; flag dynamic tests needed for race/TOCTOU items (see secure-filesystem-access).
-- For new TS agent CLIs, run this auditor as the final review pass in `typescript-cli-architect/reference.md`.
+- For new TypeScript agent CLIs, review the implemented process and tool boundaries after wiring.
 
 ## Tools and verification
 
