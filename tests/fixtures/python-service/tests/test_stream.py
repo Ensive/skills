@@ -92,8 +92,12 @@ class SocketTests(unittest.IsolatedAsyncioTestCase):
                                 await response.aclose()
 
                     consumer = asyncio.create_task(consume())
+                    # Surface first-frame failures instead of timing out at ready.wait().
+                    consumer.add_done_callback(lambda _: ready.set())
                     try:
                         await ready.wait()
+                        if consumer.done():
+                            await consumer
                         if cancel_task:
                             consumer.cancel()
                             with self.assertRaises(asyncio.CancelledError):

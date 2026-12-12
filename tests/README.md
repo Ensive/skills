@@ -2,7 +2,9 @@
 
 `python3 -m unittest discover -s tests -v` checks catalog metadata/resources, derived routing, invalid dependency graphs and installation lifecycle in temporary directories. It also runs the three synthetic fixture suites when their runtimes exist; missing optional Python fixture dependencies are reported as skips. Node 22.6+ is needed for its TypeScript fixture (type stripping, not typechecking). Install requirements-test.txt only into an isolated environment when needed.
 
-The fixtures are newly authored, synthetic and small. GenUI-shaped directories reflect publicly observed package boundaries, but do not execute GenUI Lab itself. Python tests exercise real FastAPI/HTTPX in-process wiring; they do not prove live sockets, SSO, database pools, model APIs or Kubernetes. Writing checks parse HTML and preserve content; browser layout/keyboard/assistive technology need separate execution.
+The fixtures are newly authored, synthetic and small. GenUI-shaped directories reflect publicly observed package boundaries, but do not execute GenUI Lab itself. The [Python fixture](fixtures/python-service/README.md) runs four in-process checks and five live loopback tests for stream shutdown, replay and usage. A controlled send gate checks application flow control. Proxies, kernel saturation, SSO, database pools, real model APIs and deployment remain untested.
+
+The writing fixture runs three HTML checks in standard discovery. Run the separate [Chromium checks](fixtures/writing-site/README.md) for focus, navigation, reflow, text enlargement and content handling. Screen-reader and native zoom checks remain manual.
 
 The [public GenUI context](genui-public-context.md) records its actual package paths, runner, commands and milestone limitations. It intentionally differs from the small executable fixture's dependency-free runner; the shared workflow discovers either project's conventions.
 
