@@ -9,6 +9,7 @@ import httpx
 import uvicorn
 
 from service.app import create_app
+from service.stream import RetryableProviderError
 
 
 @asynccontextmanager
@@ -133,6 +134,67 @@ class SocketTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(calls, [0])
             self.assertEqual(app.state.results, [])
 
+    async def test_unexpected_provider_failure_is_terminal_without_fallback(self):
+        for partial in (True, False):
+            with self.subTest(partial=partial):
+                calls = []
+
+                async def provider(attempt):
+                    calls.append(attempt)
+                    if partial:
+                        yield "partial"
+                    raise ValueError("synthetic-secret")
+
+                app = create_app(None, stream_provider=provider)
+                async with live(app) as client:
+                    deltas = [(1, "delta", "partial")] if partial else []
+                    terminal = (len(deltas) + 1, "failed", {
+                        "attempt_tokens": [None], "known_tokens": 0, "total_tokens": None})
+                    self.assertEqual(await read(client), [*deltas, terminal])
+                    self.assertEqual(await read(client, len(deltas)), [terminal])
+                    self.assertEqual(calls, [0])
+                    self.assertEqual(app.state.results, [])
+
+    async def test_disconnect_before_headers_records_terminal_without_starting_provider(self):
+        paused, released = asyncio.Event(), asyncio.Event()
+        calls = []
+
+        async def provider(attempt):
+            calls.append(attempt)
+            yield "unexpected"
+
+        app = create_app(None, stream_provider=provider)
+
+        async def gated(scope, receive, send):
+            gate_this_request = not paused.is_set()
+
+            async def write(message):
+                if gate_this_request and message["type"] == "http.response.start":
+                    paused.set()
+                    await asyncio.Event().wait()
+                await send(message)
+
+            try:
+                await app(scope, receive, write)
+            finally:
+                if gate_this_request:
+                    released.set()
+
+        async with live(gated) as client:
+            _, writer = await asyncio.open_connection(client.base_url.host, client.base_url.port)
+            try:
+                writer.write(b"GET /stream HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+                await writer.drain()
+                await paused.wait()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+            await released.wait()
+            self.assertEqual(await read(client), [(1, "cancelled", {
+                "attempt_tokens": [], "known_tokens": 0, "total_tokens": 0})])
+            self.assertEqual(calls, [])
+            self.assertEqual(app.state.results, [])
+
     async def test_fallback_reconciles_usage_and_replay_never_recommits(self):
         for initial, known, total in [(None, 5, None), (0, 5, 5), (2, 7, 7)]:
             with self.subTest(initial=initial):
@@ -143,7 +205,7 @@ class SocketTests(unittest.IsolatedAsyncioTestCase):
                     if attempt == 0:
                         if initial is not None:
                             yield initial
-                        raise RuntimeError("synthetic outage")
+                        raise RetryableProviderError("synthetic outage")
                     yield "answer"
                     yield 5
 
