@@ -28,7 +28,7 @@ class PublishingTests(unittest.TestCase):
         doc = Document(render(self.article))
         for paragraph in self.article["paragraphs"]:
             self.assertIn(paragraph, doc.text)
-        self.assertIn(("main", {"id": "main"}), doc.tags)
+        self.assertIn(("main", {"id": "main", "tabindex": "-1"}), doc.tags)
         self.assertEqual(sum(tag == "h1" for tag, _ in doc.tags), 1)
         self.assertIn("#main", doc.links)
         self.assertFalse(any(tag == "script" for tag, _ in doc.tags))

@@ -18,7 +18,8 @@ class ReuseFixtures(unittest.TestCase):
     def test_typescript_application_boundaries(self):
         self.run_fixture("genui", ["node", "--experimental-strip-types", "--test", "test/flow.test.ts"])
 
-    @unittest.skipUnless(importlib.util.find_spec("fastapi") and importlib.util.find_spec("httpx"), "install Python fixture requirements in an isolated environment")
+    @unittest.skipUnless(all(importlib.util.find_spec(name) for name in ("fastapi", "httpx", "uvicorn")),
+                         "install Python fixture requirements in an isolated environment")
     def test_python_fastapi_boundaries(self):
         self.run_fixture("python-service", [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"])
 

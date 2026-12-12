@@ -11,4 +11,4 @@ def render(article):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title><link rel="stylesheet" href="site.css"></head><body>
 <a href="#main">Skip to content</a><nav aria-label="Main"><a href="/">Home</a></nav>
-<main id="main"><article><h1>{title}</h1>{paragraphs}</article></main></body></html>'''
+<main id="main" tabindex="-1"><article><h1>{title}</h1>{paragraphs}</article></main></body></html>'''

@@ -3,6 +3,7 @@ import asyncio
 from contextvars import ContextVar
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
+from .stream import add_stream
 
 request_id = ContextVar("request_id", default=None)
 
@@ -11,9 +12,11 @@ class Input(BaseModel):
     samples: list[float] = Field(min_length=1)
 
 
-def create_app(provider):
+def create_app(provider, *, stream_provider=None):
     app = FastAPI()
     app.state.events = []
+    if stream_provider is not None:
+        add_stream(app, stream_provider)
 
     @app.post("/analyze/{run_id}")
     async def analyze(run_id: str, payload: Input):
