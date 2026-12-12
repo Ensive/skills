@@ -231,6 +231,15 @@ assert.ok(!failed.content.includes(secret));
                 result = self.run_recipe(source + boundary)
                 self.assertEqual(result.returncode, prior or 1, result.stdout + result.stderr)
 
+    def test_cli_fallback_does_not_log_untrusted_errors(self):
+        boundary = recipe('typescript-cli-architect/reference.md', 'main().catch')
+        for value in ['new Error("SYNTHETIC_467")', '"SYNTHETIC_467"', '{message:"SYNTHETIC_467"}']:
+            with self.subTest(value=value):
+                result = self.run_recipe(boundary.replace('/* ... */', f'throw {value};'))
+                self.assertEqual(result.returncode, 1)
+                self.assertTrue(result.stderr.strip())
+                self.assertNotIn('SYNTHETIC_467', result.stdout + result.stderr)
+
     @unittest.skipUnless(os.name == 'posix', 'POSIX signals unavailable')
     def test_signal_exit_codes_for_cooperative_and_stuck_cleanup(self):
         source = recipe('typescript-cli-architect/reference.md', 'const ac = new AbortController')

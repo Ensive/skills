@@ -76,15 +76,17 @@ Install these handlers together before output or work. Pipelines like `mycli --h
 
 **Exit code at boundary**
 
+Map expected failures to reviewed, actionable messages. For unexpected failures use a safe fallback. Raw exceptions can contain rejected input, credentials or private paths.
+
 ```typescript
 async function main(): Promise<void> { /* ... */ }
 
-main().catch((err) => {
+main().catch(() => {
   process.exitCode = process.exitCode || 1; // Preserve a prior failure or signal status.
   try {
-    console.error(err instanceof Error ? err.message : typeof err === "string" ? err : "Command failed.");
+    console.error("Command failed.");
   } catch {
-    // Error getters and diagnostic sinks must not replace the selected exit status.
+    // A diagnostic sink failure must not replace the selected exit status.
   }
 });
 ```

@@ -93,13 +93,13 @@ When combining outputs from sibling skills, normalize to this audit's severity s
 
 | Source skill | Source field | Maps to |
 |--------------|--------------|---------|
-| secure-filesystem-access | `done/gap` + exploit path | assess impact, attacker control and likelihood |
+| secure-filesystem-access | verified / gap / out of scope | assess impact, attacker control and likelihood for reachable gaps |
 | secure-filesystem-access | `gap` on write/TOCTOU/symlink | severity depends on reachable threat boundary |
 | program-performance-optimizer | ROI Risk = high | medium (perf), not security unless guard removed |
 | agentic-loop-engineer | Error code, Retryable=no + FS layer | align with finding above |
 | Informational hardening only | — | low or info |
 
-Do not merge FS threat tables verbatim into Findings; translate each `gap` row into an `<ID>-<title>` finding with OWASP/CWE.
+Report a filesystem gap as a finding only when supported by a reachable failure and impact. Record unverified behavior and scope exclusions separately.
 ```
 
 ## Escalation

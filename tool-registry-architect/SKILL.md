@@ -31,9 +31,9 @@ Read applicable project instructions, manifests, nearby code/tests and CI. Disco
 3. Validate input before the handler runs; failures are non-retryable. Model-facing errors use fixed public messages, never exception or validation-library text that can include credentials or rejected values. Keep diagnostics separate under the project's redaction policy.
 4. Handlers receive `(input, ctx)` where `ctx` carries `signal`, `workspaceRoot`, `logger`, and the tool-call id. Never `process.env`.
 5. Filter visible tools by granted capabilities and recheck invocation authorization against the current request/tenant. Hiding a tool is not an authorization boundary.
-6. Per-tool timeout is wrapped around the handler at the registry layer; the same `AbortSignal` flows into FS reads, fetch, and child processes.
+6. Link the registry timeout to caller cancellation. Propagate its signal to operations supporting cancellation and define how to handle late results from other operations.
 7. Handlers and the loop use the target project’s result contract; adapt the local example shape instead of importing a catalog-owned type.
-8. Audit log every invocation: tool name, hashed input, duration, outcome class. Use the project’s allowlisted observability/redaction policy; hashes are not anonymization.
+8. Audit each invocation using permitted fields such as tool name, duration and outcome class. Include input hashes only when project policy allows them. Hashes can still identify data.
 9. Provider adapters own wire-format translation. The registry validates normalized calls and exposes provider-neutral descriptors.
 10. Schema and capability descriptions are sent to the model verbatim; treat them as part of the prompt surface and review under prompt-engineer.
 
@@ -42,11 +42,11 @@ Read applicable project instructions, manifests, nearby code/tests and CI. Disco
 - [ ] Define `ToolDefinition<I>` with `name`, `description`, `schema`, `capabilities`, `timeoutMs`, `handler`.
 - [ ] Validate `input` with the schema; on failure return `{ isError: true, content: "{\"error\":\"invalid_input\",...}" }` and mark non-retryable.
 - [ ] Resolve capability set from config; drop tools whose required capabilities are not granted before registration.
-- [ ] Wrap each handler in `withTimeout(signal, timeoutMs)`; propagate the linked signal into all I/O.
+- [ ] Wrap each handler with a timeout, propagate cancellation where supported and test late resolution.
 - [ ] Standardize error categories: `invalid_input`, `not_found`, `forbidden`, `cancelled`, `timeout`, `transient`, `internal`. Map to `isError: true`; cancellation is not retryable.
 - [ ] Log allowlisted metadata such as input size; use hashes only under the project's data policy.
 - [ ] Expose provider-neutral descriptors; the provider adapter translates them to its wire schema.
-- [ ] Forbid mutation of the registry after `freeze()` is called during boot.
+- [ ] Snapshot definitions and capability sets at registration. Verify that caller edits cannot change authorization after `freeze()`.
 - [ ] Cover registry behavior with unit tests; cover full loop+registry wiring in integration-tester.
 - [ ] Document which capabilities the default profile enables (typically: `read`, no `write`/`exec`/`network`).
 

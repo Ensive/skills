@@ -8,6 +8,7 @@ from test_recipes import recipe
 
 FIXTURE = Path(__file__).parent / "fixtures" / "recipe-typescript"
 REGISTRY = "tool-registry-architect/reference.md"
+LOOP = "agentic-loop-engineer/reference.md"
 CLI = "typescript-cli-architect/reference.md"
 
 
@@ -17,7 +18,13 @@ def main():
         for name in ("package.json", "package-lock.json", "recipes.test.ts"):
             shutil.copyfile(FIXTURE / name, root / name)
         sources = {
-            "agent/types.ts": recipe("agentic-loop-engineer/reference.md", "export type NormalizedToolCall"),
+            "agent/types.ts": recipe(LOOP, "export type NormalizedToolCall"),
+            "agent/parallel.ts": (
+                'import type { NormalizedToolCall, NormalizedToolResult } from "./types";\n'
+                'import type { ToolContext, ToolRegistry } from "../tools/registry";\n'
+                + recipe(LOOP, "export async function runIndependent")
+            ),
+            "temp.ts": recipe("integration-tester/references/typescript.md", "export async function tempWorkspace"),
             "fs/workspace.ts": recipe("secure-filesystem-access/reference.md", "async function resolveInside")
             + "\nexport { resolveInside, readBounded };",
             "tools/registry.ts": recipe(REGISTRY, "export interface ToolContext")

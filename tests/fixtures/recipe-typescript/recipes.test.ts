@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import fs, { type FileHandle } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
+import { runIndependent } from "./agent/parallel";
 import { readBounded, resolveInside } from "./fs/workspace";
+import { tempWorkspace } from "./temp";
 import { readFileTool, ToolRegistry, type ToolContext } from "./tools/registry";
 
 async function workspace(t: TestContext) {
-  const parent = await fs.mkdtemp(path.join(os.tmpdir(), "recipe tests "));
-  t.after(() => fs.rm(parent, { recursive: true, force: true }));
+  const parent = await tempWorkspace(t);
   const root = path.join(parent, "work");
   await fs.mkdir(root);
   await fs.writeFile(path.join(root, "ok"), "abc");
@@ -46,6 +46,31 @@ test("Zod input schema, registration, invocation grants and real read", async t 
     { id: "call", content: "abc", isError: false });
 });
 
+test("parallel calls retain their own IDs and current request grants", async t => {
+  const registry = new ToolRegistry(ctx.granted);
+  registry.register(readFileTool);
+  const request = { ...ctx, workspaceRoot: await workspace(t) };
+  const calls = ["a", "b"].map(id => ({ id, name: "read_file", input: { path: "ok" } }));
+  assert.deepEqual(await runIndependent(calls, registry, request),
+    calls.map(({ id }) => ({ id, content: "abc", isError: false })));
+  const denied = await runIndependent(calls, registry, { ...request, granted: new Set() });
+  assert.deepEqual(denied.map(r => [r.id, r.isError, JSON.parse(r.content).error]),
+    [["a", true, "forbidden"], ["b", true, "forbidden"]]);
+});
+
+test("registered permissions and handler survive edits to the source definition", async () => {
+  const registry = new ToolRegistry(ctx.granted);
+  const definition = { ...readFileTool, capabilities: new Set(ctx.granted), handler: async () => "original" };
+  registry.register(definition);
+  registry.freeze();
+  definition.capabilities.clear();
+  definition.handler = async () => "replaced";
+  assert.deepEqual(registry.describeTools(new Set()), []);
+  const input = { path: "ok" };
+  failure(await registry.run("read_file", input, { ...ctx, granted: new Set() }), "forbidden");
+  assert.equal((await registry.run("read_file", input, ctx)).content, "original");
+});
+
 test("synthetic secrets in thrown values stay out of public errors", async () => {
   const registry = new ToolRegistry(ctx.granted);
   for (const [i, value] of [new Error(secret), secret, { secret }].entries()) {
@@ -71,6 +96,18 @@ test("cancellation before and during cooperative work, then timeout", async () =
   failure(await run(parent.signal), "cancelled");
   assert.equal(starts, 1);
   failure(await run(ctx.signal), "timeout");
+});
+
+test("a late handler resolution cannot turn an abort into success", async () => {
+  const registry = new ToolRegistry(ctx.granted);
+  registry.register({ ...readFileTool, timeoutMs: 30, handler: (_, { signal }) =>
+    new Promise<string>(resolve => signal.addEventListener("abort", () => resolve(secret), { once: true }))
+  });
+  const parent = new AbortController();
+  const active = registry.run("read_file", { path: "ok" }, { ...ctx, signal: parent.signal });
+  parent.abort();
+  failure(await active, "cancelled");
+  failure(await registry.run("read_file", { path: "ok" }, ctx), "timeout");
 });
 
 test("transport decoding, absolute paths and symlink targets", async t => {

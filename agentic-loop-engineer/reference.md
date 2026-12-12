@@ -68,10 +68,18 @@ for (let i = 0; i < MAX_ITERATIONS; i++) {
 
 **Parallel independent tools**
 
+Use the authenticated request's context, including its grants, workspace, logger and abort signal. This example assumes a bounded batch of independent calls and the project's `ToolRegistry` and `ToolContext` types.
+
 ```typescript
-const results: NormalizedToolResult[] = await Promise.all(
-  toolCalls.map((tc) => registry.run(tc.name, tc.input, { signal, id: tc.id })),
-);
+export async function runIndependent(
+  toolCalls: readonly NormalizedToolCall[],
+  registry: ToolRegistry,
+  requestContext: Omit<ToolContext, "toolCallId">,
+): Promise<NormalizedToolResult[]> {
+  return Promise.all(toolCalls.map(tc =>
+    registry.run(tc.name, tc.input, { ...requestContext, toolCallId: tc.id })
+  ));
+}
 ```
 
 **Shaped tool error (normalized)**
