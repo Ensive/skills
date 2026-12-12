@@ -1,0 +1,9 @@
+{
+  "name": "owned-recipe-checks",
+  "private": true,
+  "devDependencies": {
+    "@types/node": "22.19.11",
+    "typescript": "5.9.3",
+    "zod": "4.6.7"
+  }
+}
