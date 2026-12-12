@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "properties": {
+    "scope": {"type": "string"},
+    "path": {"type": "string"},
+    "replacement": {"type": "string"},
+    "cwd": {"type": "string"},
+    "command": {"type": "string"},
+    "verification": {"type": "string"}
+  },
+  "required": ["scope", "path", "replacement", "cwd", "command", "verification"],
+  "additionalProperties": false
+}
