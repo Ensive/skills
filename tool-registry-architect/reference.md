@@ -53,14 +53,24 @@ export class ToolRegistry {
   private frozen = false;
 
   private readonly granted: ReadonlySet<Capability>;
-  constructor(granted: ReadonlySet<Capability>) { this.granted = granted; }
+  constructor(granted: ReadonlySet<Capability>) { this.granted = new Set(granted); }
 
   register<I>(def: ToolDefinition<I>): void {
     if (this.frozen) throw new Error("registry frozen");
-    for (const cap of def.capabilities) {
+    const capabilities = new Set(def.capabilities);
+    for (const cap of capabilities) {
       if (!this.granted.has(cap)) return; // silently drop; not visible to model
     }
-    this.tools.set(def.name, def as ToolDefinition<unknown>);
+    // Capture getters and prototype methods as well as plain object fields.
+    const tool: ToolDefinition<I> = {
+      name: def.name,
+      description: def.description,
+      schema: def.schema,
+      capabilities,
+      timeoutMs: def.timeoutMs,
+      handler: def.handler.bind(def),
+    };
+    this.tools.set(tool.name, tool as ToolDefinition<unknown>);
   }
 
   freeze(): void { this.frozen = true; }
@@ -96,6 +106,7 @@ export class ToolRegistry {
     const started = performance.now();
     try {
       const content = await def.handler(parsed.data, { ...ctx, signal: ac.signal });
+      ac.signal.throwIfAborted(); // Discard a late result even if the handler resolved.
       return { id: ctx.toolCallId, content, isError: false };
     } catch (e) {
       const code = ctx.signal.aborted ? "cancelled" : ac.signal.aborted ? "timeout" : classifyRegistryError(e);
@@ -145,7 +156,9 @@ function classifyRegistryError(e: unknown): ToolErrorCode {
 }
 ```
 
-This is a wiring sketch: production instrumentation must also record denied/invalid calls before these early returns. The timeout only signals cooperative handlers. A handler that ignores cancellation may keep running; bound isolated workers/processes where hard termination is required, and do not retry an unknown mutation outcome. A Node filesystem read does not become cancellable just because the context has a signal.
+Registration snapshots the definition and its required capabilities. Keep schema objects and handler dependencies stable. The caller still supplies current request grants on each invocation. Production instrumentation must record denied and invalid calls before the early returns.
+
+The registry discards results received after cancellation or timeout. This policy does not stop a handler that ignores its signal or undo a mutation. Reconcile uncertain effects before any retry. The Node read above can keep running after an abort. Use isolated workers or processes if hard termination is required.
 
 The injected logger here is best-effort diagnostics. If policy requires a durable audit record, establish that boundary before side effects and reconcile uncertain outcomes; throwing from final logging cannot undo a completed operation.
 

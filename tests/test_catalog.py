@@ -17,7 +17,8 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(catalog.validate(), [])
 
     def test_metadata_rejects_duplicates_unknown_fields_and_bad_yaml(self):
-        for body in ["name: a\nname: b\ndescription: test", "name: a\ndescription: x\nrequires: b", "name: a\ndescription: foo: bar"]:
+        for body in ["name: a\nname: b\ndescription: test", "name: a\ndescription: x\nrequires: b",
+                     "name: a\ndescription: test---\nrequires: b", "name: a\ndescription: foo: bar"]:
             with self.subTest(body=body), self.assertRaises(ValueError):
                 catalog.metadata(f"---\n{body}\n---\n")
 
@@ -27,6 +28,23 @@ class CatalogTests(unittest.TestCase):
             path = root / "SKILL.md"
             path.write_text("# Present\n[missing](missing.md)\n[wrong](#absent)\n[escape](../outside.md)\n")
             self.assertEqual(len(catalog.check_links(path, root)), 3)
+
+    def test_images_obey_resource_boundaries_and_do_not_link_markdown(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            package = root / "example"
+            package.mkdir()
+            (root / "outside.png").touch()
+            (package / "inside.png").touch()
+            (package / "notes.md").write_text("# Notes\n")
+            (package / "SKILL.md").write_text(
+                "![](missing.png)\n![outside](../outside.png)\n![ok](inside.png)\n"
+                "![remote](https://example.invalid/icon.png)\n![not a link](notes.md)\n"
+            )
+            errors = catalog.resource_errors(package)
+            self.assertEqual(len(errors), 3, errors)
+            for expected in ["missing link", "escapes package", "unreachable reference"]:
+                self.assertTrue(any(expected in error for error in errors))
 
     def test_metadata_rejects_yaml_non_strings_and_empty_values(self):
         for value in ['# TODO', '*missing_alias', '&anchor value', '[]', '{}',
@@ -226,12 +244,68 @@ class InstallTests(unittest.TestCase):
             install.apply(removal)
         self.assertTrue(link.is_symlink())
 
+    def test_removal_preserves_foreign_link_when_lexical_and_real_targets_differ(self):
+        source = self.base / "source"
+        name = "integration-tester"
+        shutil.copytree(ROOT / name, source / name)
+        destination = self.base / "skills"
+        install.apply(install.plan(source, destination, [name]))
+        removal = install.plan(source, destination, [name], remove=True)
+        link = destination / name
+        foreign = self.base / "other"
+        (foreign / "subdir").mkdir(parents=True)
+        (foreign / name).mkdir()
+        (source / "alias").symlink_to(foreign / "subdir")
+        link.unlink()
+        link.symlink_to(source / "alias" / ".." / name)
+        self.assertEqual(link.resolve(), foreign / name)
+        for remove in [True, False]:
+            with self.assertRaisesRegex(ValueError, "conflict"):
+                install.plan(source, destination, [name], remove=remove)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            install.apply(removal)
+        self.assertTrue(link.is_symlink())
+
     def test_cli_preview_does_not_create_destination(self):
         destination = self.base / "preview" / "skills"
         output = subprocess.run([sys.executable, str(ROOT / "scripts/install.py"), "--source", str(ROOT), "--dest", str(destination), "--skill", "integration-tester"], capture_output=True, text=True, check=True)
         self.assertIn("Preview only", output.stdout)
         self.assertIn("revision=", output.stdout)
         self.assertFalse(destination.exists())
+
+    def committed_source(self):
+        source = self.base / "source"
+        shutil.copytree(ROOT / "integration-tester", source / "integration-tester")
+        shutil.copy2(ROOT / "catalog.json", source / "catalog.json")
+        subprocess.run(["git", "init", "-q", str(source)], check=True)
+        (source / ".gitignore").write_text("*.pyc\n")
+        subprocess.run(["git", "add", "--", ".gitignore", "catalog.json", "integration-tester"], cwd=source, check=True)
+        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                        "commit", "-qm", "Synthetic source"], cwd=source, check=True)
+        return source
+
+    def test_preview_reports_untracked_content_even_when_git_status_hides_it(self):
+        source = self.committed_source()
+        subprocess.run(["git", "config", "--local", "status.showUntrackedFiles", "no"], cwd=source, check=True)
+        command = [sys.executable, str(ROOT / "scripts/install.py"), "--source", str(source),
+                   "--dest", str(self.base / "target"), "--skill", "integration-tester"]
+        self.assertIn("dirty=false", subprocess.check_output(command, text=True))
+        (source / "integration-tester" / "new.txt").write_text("Local edit")
+        self.assertIn("dirty=true", subprocess.check_output(command, text=True))
+
+    def test_working_relative_link_and_broken_indirect_link(self):
+        source = self.base / "source"
+        name = "integration-tester"
+        shutil.copytree(ROOT / name, source / name)
+        destination = self.base / "skills"
+        destination.mkdir()
+        link = destination / name
+        link.symlink_to(Path("..") / "source" / name)
+        self.assertEqual(install.plan(source, destination, [name])[0][0], "unchanged")
+        link.unlink()
+        link.symlink_to(source / "absent" / ".." / name)
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            install.plan(source, destination, [name], remove=True)
 
     def test_missing_resource_prevents_installation(self):
         source = self.base / "source"
@@ -244,31 +318,24 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(destination.exists())
 
     def test_cli_rejects_references_to_ignored_files_before_linking(self):
-        source = self.base / 'source'
-        source.mkdir()
-        shutil.copytree(ROOT / 'integration-tester', source / 'integration-tester')
-        shutil.copy2(ROOT / 'catalog.json', source / 'catalog.json')
-        (source / '.gitignore').write_text('*.pyc\n')
+        source = self.committed_source()
         hidden = source / 'integration-tester/hidden.pyc'
         hidden.write_text('synthetic ignored data')
         reference = source / 'integration-tester/references/python.md'
         original = reference.read_text()
-        reference.write_text(original + '\n[Required fixture](../hidden.pyc)\n')
-        subprocess.run(['git', 'init', '-q', str(source)], check=True)
-        subprocess.run(['git', 'add', '--', '.gitignore', 'catalog.json', 'integration-tester'], cwd=source, check=True)
-        subprocess.run(['git', '-c', 'user.name=Synthetic Fixture', '-c', 'user.email=fixture@example.invalid',
-                        'commit', '-qm', 'Synthetic source'], cwd=source, check=True)
         destination = self.base / 'target'
         command = [sys.executable, str(ROOT / 'scripts/install.py'), '--source', str(source),
                    '--dest', str(destination), '--skill', 'integration-tester']
-        for options in [[], ['--apply']]:
-            with self.subTest(options=options):
-                result = subprocess.run(command + options, capture_output=True, text=True)
-                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                self.assertIn('excluded from public distribution', result.stderr)
-                self.assertFalse(destination.exists())
+        for markup in ['[Required fixture](../hidden.pyc)', '![Required image](../hidden.pyc)']:
+            reference.write_text(original + '\n' + markup + '\n')
+            for options in [[], ['--apply']]:
+                with self.subTest(markup=markup, options=options):
+                    result = subprocess.run(command + options, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    self.assertIn('excluded from public distribution', result.stderr)
+                    self.assertFalse(destination.exists())
         # A dirty but otherwise valid package is still usable during local development.
-        reference.write_text(original)
+        reference.write_text(original + '\nLocal development edit.\n')
         result = subprocess.run(command + ['--apply'], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue((destination / 'integration-tester').is_symlink())

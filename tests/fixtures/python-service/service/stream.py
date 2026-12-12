@@ -1,10 +1,17 @@
 """One synthetic run per app. Retain its small event log only for the test lifetime."""
-import asyncio
 from contextlib import aclosing
 import json
 
 from fastapi import Header, HTTPException
 from fastapi.responses import StreamingResponse
+
+
+class RetryableProviderError(Exception):
+    """A synthetic provider failure eligible for the pre-output fallback."""
+
+
+class _ProviderFailure(Exception):
+    """An exception originating from the provider, rather than response handling."""
 
 
 def add_stream(app, provider):
@@ -25,37 +32,55 @@ def add_stream(app, provider):
         return record(outcome, {"attempt_tokens": attempts, "known_tokens": known,
                                 "total_tokens": None if None in attempts else known})
 
+    async def provider_items(attempt):
+        try:
+            async with aclosing(provider(attempt)) as source:
+                async for item in source:
+                    yield item
+        except Exception as error:
+            raise _ProviderFailure() from error
+
     async def generate():
         parts = []
-        try:
-            for attempt in (0, 1):
-                attempts.append(None)
-                try:
-                    async with aclosing(provider(attempt)) as source:
-                        async for item in source:
-                            # The synthetic provider emits text or an attempt's token count.
-                            if isinstance(item, int):
-                                attempts[attempt] = item
-                            else:
-                                if len(parts) == 8 or len(item) > 256:
-                                    yield finish("failed")
-                                    return
-                                parts.append(item)
-                                yield record("delta", item)
-                except RuntimeError:
-                    if attempt == 0 and not parts:
-                        continue  # Only the pre-output failure permits one fallback.
-                    yield finish("failed")
-                    return
-                app.state.results.append("".join(parts))
-                yield finish("completed")
+        for attempt in (0, 1):
+            attempts.append(None)
+            failed = False
+            try:
+                async with aclosing(provider_items(attempt)) as source:
+                    async for item in source:
+                        # The synthetic provider emits text or an attempt's token count.
+                        if isinstance(item, int):
+                            attempts[attempt] = item
+                        else:
+                            if len(parts) == 8 or len(item) > 256:
+                                failed = True
+                                break  # Close the provider before recording a terminal event.
+                            parts.append(item)
+                            yield record("delta", item)
+            except _ProviderFailure as error:
+                if not failed and attempt == 0 and not parts and isinstance(error.__cause__, RetryableProviderError):
+                    continue
+                failed = True
+            if failed:
+                yield finish("failed")
                 return
-        except (asyncio.CancelledError, GeneratorExit):
-            if state == "active":
-                finish("cancelled")  # Retain this for replay after the socket has gone.
-            raise
+            app.state.results.append("".join(parts))
+            yield finish("completed")
+            return
 
     class LiveResponse(StreamingResponse):
+        async def __call__(self, scope, receive, send):
+            outcome = "cancelled"
+            try:
+                await super().__call__(scope, receive, send)
+            except Exception:
+                outcome = "failed"
+                raise
+            finally:
+                # A disconnect can prevent the body generator from ever starting.
+                if state == "active":
+                    finish(outcome)
+
         async def stream_response(self, send):
             # A disconnect can interrupt send while the provider is suspended at yield.
             async with aclosing(self.body_iterator):

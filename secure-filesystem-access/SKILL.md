@@ -68,9 +68,9 @@ For Node/POSIX reads, write policy or scoped path caching, read the [filesystem 
 - **Trusting user-supplied `workspaceRoot` without validation** — attacker-chosen root; fix config source.
 - **Following symlinks blindly** — escape via link; realpath and deny link chains outside root.
 - **Reading unbounded files into memory** — DoS; stream with size cap.
-- **`fd.readFile()` on untrusted size after a stat-only check** — TOCTOU growth window; use the bounded read loop above.
+- **`fd.readFile()` after a size check** — files can grow after the check. Use the [bounded read example](reference.md#implementation-examples).
 - **`realpath` on the full target before a write** — fails with `ENOENT` for new files; realpath the parent and re-assert.
-- **Persisting a realpath cache across requests or users** — stale links and cross-tenant leaks; scope to one request.
+- **Caching paths without proving directory stability** — stale links can cross trust boundaries even within one request. Omit the cache if other writers can change the tree.
 - **Mixing FS policy into generic security audit prose** — keep FS rules here; cross-ref auditor skill.
 
 ## Output format
@@ -90,7 +90,7 @@ For Node/POSIX reads, write policy or scoped path caching, read the [filesystem 
 4. Open + same-fd metadata checks; state mutable-ancestor limitations and OS containment
 
 ## Threat coverage
-Use the table template in [reference.md](reference.md). Map `done/gap` to auditor severities per `typescript-security-auditor` § Cross-skill reporting.
+Use the local threat coverage template. Mark each row verified, gap or out of scope. For a gap, record reachability, likelihood and impact before assigning severity.
 
 ## Gaps and follow-ups
 - <item>
@@ -100,7 +100,7 @@ Use the table template in [reference.md](reference.md). Map `done/gap` to audito
 
 - Discover the workspace root, allowed operations and target OS; ask only when an unresolved trust boundary blocks implementation.
 - Proceed with read-only patterns when scope is unclear; flag write paths as high risk.
-- Safe write, scoped realpath cache, and export contract: [reference.md](reference.md).
+- For write policy, cache limits or threat coverage, use the [local reference](reference.md).
 
 ## Tools and verification
 

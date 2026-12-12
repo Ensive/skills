@@ -81,7 +81,17 @@ await assertGolden(actual, "goldens/agent-basic.json");
 
 **Temp workspace per test**
 
+Create the directory inside each test and tie cleanup to that test's lifetime. This example uses `node:test`. Use the equivalent per-test fixture in the project's runner.
+
 ```typescript
-const root = await mkdtemp(path.join(os.tmpdir(), "agent-test-"));
-afterEach(async () => rm(root, { recursive: true, force: true }));
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import type { TestContext } from "node:test";
+
+export async function tempWorkspace(t: TestContext): Promise<string> {
+  const root = await mkdtemp(path.join(os.tmpdir(), "agent-test-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  return root;
+}
 ```

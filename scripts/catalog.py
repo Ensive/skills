@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 HANDOFF = re.compile(r"^- (Optional|Example): `([a-z0-9-]+)` — (.+)$", re.M)
-LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(([^)\n]+)\)")
+LINK = re.compile(r"(!?)\[[^\]\n]*\]\(([^)\n]+)\)")
 REFERENCE_LINK = re.compile(r"^ {0,3}\[[^\]\n]+\]:|\[[^\]\n]+\]\[[^\]\n]*\]", re.M)
 
 
@@ -19,7 +19,7 @@ def metadata(text: str) -> dict[str, str]:
     """Narrow YAML profile: name/description; plain, JSON-quoted or folded strings."""
     if not text.startswith("---\n") or "\n---\n" not in text[4:]:
         raise ValueError("missing YAML frontmatter")
-    block = text.split("---\n", 2)[1]
+    block = text[4:].split("\n---\n", 1)[0]
     result: dict[str, str] = {}
     key = None
     folded = False
@@ -116,24 +116,29 @@ def anchors(text: str) -> set[str]:
     return result
 
 
+def local_links(path: Path, text: str):
+    for image, target in LINK.findall(text):
+        target = target.removeprefix("<").removesuffix(">")
+        if target.startswith(("https://", "http://", "mailto:")):
+            continue
+        file, _, fragment = target.partition("#")
+        dest = (path.parent / file).resolve() if file else path.resolve()
+        yield target, dest, fragment, bool(image)
+
+
 def check_links(path: Path, boundary: Path, public_paths: set[Path] | None = None) -> list[str]:
     errors = []
     text = prose(path.read_text())
     if REFERENCE_LINK.search(text):
         errors.append(f"{path}: reference-style links unsupported; use inline [label](path) links")
-    for target in LINK.findall(text):
-        if target.startswith(("https://", "http://", "mailto:")):
-            continue
-        target = target.removeprefix("<").removesuffix(">")
-        file, _, fragment = target.partition("#")
-        dest = (path.parent / file).resolve() if file else path.resolve()
+    for target, dest, fragment, _ in local_links(path, text):
         if not dest.is_relative_to(boundary.resolve()):
             errors.append(f"{path}: link escapes package: {target}")
         elif not dest.exists():
             errors.append(f"{path}: missing link: {target}")
         elif public_paths is not None and dest not in public_paths:
             errors.append(f"{path}: link target excluded from public distribution: {target}")
-        elif fragment and dest.is_file() and fragment not in anchors(dest.read_text()):
+        elif fragment and dest.suffix == ".md" and dest.is_file() and fragment not in anchors(dest.read_text()):
             errors.append(f"{path}: missing anchor: {target}")
     return errors
 
@@ -185,11 +190,9 @@ def resource_errors(directory: Path, public_paths: set[Path] | None = None) -> l
         if path in visited or path not in documents:
             continue
         visited.add(path)
-        for target in LINK.findall(prose(path.read_text())):
-            if target.startswith(("https://", "http://", "mailto:")):
-                continue
-            file = target.removeprefix("<").removesuffix(">").partition("#")[0]
-            pending.append((path.parent / file).resolve() if file else path)
+        for _, dest, _, image in local_links(path, prose(path.read_text())):
+            if not image:
+                pending.append(dest)
     errors.extend(f"{documents[path]}: unreachable reference" for path in sorted(documents.keys() - visited))
     return errors
 
@@ -223,7 +226,7 @@ def generated(root: Path, catalog: dict) -> dict[str, str]:
     return {"README.md": readme, "docs/router.md": "\n".join(router), "docs/boundaries.md": "\n".join(boundaries) + "\n"}
 
 
-def validate(root: Path = ROOT, check_generated: bool = True) -> list[str]:
+def validate(root: Path = ROOT) -> list[str]:
     catalog = read_catalog(root)
     names = {item["name"] for item in catalog["skills"]}
     errors = []
@@ -260,10 +263,9 @@ def validate(root: Path = ROOT, check_generated: bool = True) -> list[str]:
         if not ignored and path.parent.name not in names:
             errors.append(f"{path}: unlisted owned skill")
     errors.extend(public_document_errors(root))
-    if check_generated:
-        for relative, content in generated(root, catalog).items():
-            if (root / relative).read_text() != content:
-                errors.append(f"{relative}: stale; run python3 scripts/catalog.py --write")
+    for relative, content in generated(root, catalog).items():
+        if (root / relative).read_text() != content:
+            errors.append(f"{relative}: stale; run python3 scripts/catalog.py --write")
     return errors
 
 
