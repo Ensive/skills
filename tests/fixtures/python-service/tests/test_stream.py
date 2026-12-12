@@ -134,16 +134,16 @@ class SocketTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(calls, [0])
             self.assertEqual(app.state.results, [])
 
-    async def test_unexpected_provider_failure_is_terminal_without_fallback(self):
-        for partial in (True, False):
-            with self.subTest(partial=partial):
+    async def test_provider_failures_without_safe_fallback_are_terminal(self):
+        for partial, error in [(True, ValueError), (False, ValueError), (True, RetryableProviderError)]:
+            with self.subTest(partial=partial, error=error):
                 calls = []
 
                 async def provider(attempt):
                     calls.append(attempt)
                     if partial:
                         yield "partial"
-                    raise ValueError("synthetic-secret")
+                    raise error("synthetic-secret")
 
                 app = create_app(None, stream_provider=provider)
                 async with live(app) as client:
