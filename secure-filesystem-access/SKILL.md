@@ -57,66 +57,9 @@ Read applicable project instructions, manifests, nearby code/tests and CI. Disco
 - [ ] Document behavior for missing files, directories, and permission errors (no leaks).
 - [ ] If sandboxing: specify subprocess cwd, uid, seccomp profile, or container boundary.
 
-## Patterns
+## Implementation examples
 
-Node/POSIX-oriented examples for a root whose ancestors are not attacker-mutable. These are not a race-proof sandbox. `realpath` then `open` can race; `O_NOFOLLOW` protects only the final component. `fstat` describes the opened object, not whether it stayed beneath the root. For hostile mutable trees, require OS-enforced containment or verified descriptor-relative traversal; do not claim this path recipe is sufficient.
-
-
-**Node path validation and bounded read (trusted ancestor directories)**
-
-```typescript
-import path from "node:path";
-import fs from "node:fs/promises";
-
-function assertInsideRoot(root: string, candidate: string): string {
-  const relative = path.relative(root, candidate);
-  if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative))
-    throw new Error("path outside workspace");
-  return candidate;
-}
-
-async function resolveInside(workspaceRoot: string, raw: string): Promise<string> {
-  if (/[\x00-\x1f]/.test(raw) || raw.length > 4096 || path.isAbsolute(raw))
-    throw new Error("invalid path");
-  // Reject traversal syntax by contract; literal percent characters are unchanged.
-  if (raw.split(/[\\/]/).includes("..")) throw new Error("invalid path");
-  const root = await fs.realpath(workspaceRoot);
-  const candidate = assertInsideRoot(root, path.resolve(root, raw));
-  return assertInsideRoot(root, await fs.realpath(candidate));
-}
-
-async function readBounded(real: string, maxBytes: number): Promise<Buffer> {
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0 || maxBytes > 1_048_576)
-    throw new Error("invalid byte limit");
-  const fd = await fs.open(real, "r");
-  try {
-    const st = await fd.stat();
-    if (!st.isFile() || st.size > maxBytes) throw new Error("invalid file or size");
-    // Allocate against the cap, not a possibly stale initial stat size.
-    const buf = Buffer.alloc(maxBytes + 1);
-    let read = 0;
-    while (read < buf.length) {
-      const { bytesRead } = await fd.read(buf, read, buf.length - read, read);
-      if (bytesRead === 0) break;
-      read += bytesRead;
-    }
-    if (read > maxBytes) throw new Error("file exceeds cap");
-    return buf.subarray(0, read);
-  } finally {
-    await fd.close();
-  }
-}
-```
-
-Resolve the path once using the actual transport contract. This bounded read does not prevent ancestor swaps, hard-link exposure, blocking special-file opens or changes after EOF. Use trusted immutable test directories for this example; strengthen the OS boundary for adversarial writers. Choose Windows-specific policy for drive paths, alternate streams and case/normalization rules rather than claiming POSIX parity.
-
-**Read-only tool default**
-
-```typescript
-if (operation === "write" && !ctx.allowWrite) {
-  throw new Error("write not permitted");
-}
-```
+For Node/POSIX reads, write policy or scoped path caching, read the [filesystem recipes and limits](reference.md). These examples assume trusted ancestor directories. Path checks can race and a descriptor stat cannot establish containment. Require OS-enforced isolation or verified descriptor-relative traversal for hostile mutable trees.
 
 ## Anti-patterns
 

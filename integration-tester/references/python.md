@@ -22,6 +22,8 @@ For async database reliability, use an isolated database/schema or a transaction
 
 For a streaming response, ASGITransport can test payload shape but may buffer and does not prove socket disconnect, proxy flushing or backpressure. Use a separately bounded local-server test for those behaviors; close connections and check generator finalization. Do not catch `CancelledError` and report success; release resources then propagate cancellation.
 
+For a live disconnect test, bind an ephemeral loopback socket and inject a provider that yields once, then waits on a test-controlled event. Cancel a pending client read and separately close a response early. Assert upstream cancellation and the release of request tasks and connections before stopping the server. Also pause a downstream send while the provider is suspended at a yield. Check that upstream pulls stop and that closing the peer releases both iterators. A controlled send gate tests application flow control independently of kernel buffer sizes.
+
 If LangGraph is present, inspect its pinned streaming/checkpointer API. Test graph state and resume identity separately from the HTTP stream. A graph's interrupt/resume is not proof of transport reconnect/replay.
 
 Sources checked 2026-10-30: [FastAPI async tests](https://fastapi.tiangolo.com/advanced/async-tests/), [HTTPX async resources](https://www.python-httpx.org/async/), [Python task cancellation](https://docs.python.org/3/library/asyncio-task.html), [LangGraph streaming](https://docs.langchain.com/oss/python/langgraph/streaming). Recheck APIs against the project's pinned versions.
