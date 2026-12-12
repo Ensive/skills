@@ -40,7 +40,7 @@ Use this when the project controls what happens after a model requests a tool. F
 8. Record token usage per iteration for budget alerts and downgrade paths.
 9. Make termination conditions testable without live LLM calls when possible.
 10. Keep prompts and roles in prompt-engineer; provider HTTP and HTTP-layer retry/backoff in llm-client-architect.
-11. Reuse the target project’s tool-call/result contracts. [reference.md](reference.md) contains a TypeScript example, not mandatory types or a directory layout. Provider adapters and tools agree at that project boundary.
+11. Reuse the target project’s tool-call/result contracts. Provider adapters and tools agree at that project boundary.
 
 ## Checklist
 
@@ -55,120 +55,9 @@ Use this when the project controls what happens after a model requests a tool. F
 - [ ] Emit iteration/terminal events through the project’s observability contract; choose sink and redaction there. NDJSON is a CLI example.
 - [ ] Add integration tests with fake transport (see integration-tester).
 
-## Patterns
+## Implementation examples
 
-Example TypeScript contracts and error mapping live in [reference.md](reference.md). Discover existing types before adding a module. The snippets below are sketches requiring project-specific helpers.
-
-**Iteration cap with abort**
-
-```typescript
-for (let i = 0; i < MAX_ITERATIONS; i++) {
-  if (signal.aborted) break;
-  const response = await client.complete(messages, { signal });
-  if (response.stopReason === "end_turn" && response.toolCalls.length === 0) break;
-  const results = await executeTools(response.toolCalls, { signal });
-  messages.push(assistantMessage(response), ...toolResultMessages(results));
-}
-```
-
-**Parallel independent tools**
-
-```typescript
-const results: NormalizedToolResult[] = await Promise.all(
-  toolCalls.map((tc) => registry.run(tc.name, tc.input, { signal, id: tc.id })),
-);
-```
-
-**Shaped tool error (normalized)**
-
-```typescript
-const result: NormalizedToolResult = {
-  id: toolCall.id,
-  content: JSON.stringify({ error: "file_not_found", path: relPath }),
-  isError: true,
-};
-```
-
-**History trim before LLM**
-
-```typescript
-messages = trimToTokenBudget(messages, budget, { keepSystem: true, keepLastUser: true });
-```
-
-**No-progress breaker (same tool + args repeated)**
-
-```typescript
-const seen = new Map<string, number>();
-function fingerprint(tc: NormalizedToolCall): string {
-  return `${tc.name}:${JSON.stringify(tc.input)}`;
-}
-function registerProgress(toolCalls: NormalizedToolCall[]): void {
-  for (const tc of toolCalls) {
-    const key = fingerprint(tc);
-    seen.set(key, (seen.get(key) ?? 0) + 1);
-    if ((seen.get(key) ?? 0) >= MAX_REPEAT) throw new Error("no_progress");
-  }
-}
-```
-
-**Dedupe identical calls within one turn (read-only example)**
-
-Only coalesce operations whose semantics permit it. Preserve a result for every original call ID, including duplicates; dropping IDs breaks provider message pairing. Never deduplicate mutations merely because their arguments match. This helper identifies representatives; the caller must fan results back to all original IDs.
-
-```typescript
-function dedupeToolCalls(calls: NormalizedToolCall[]): NormalizedToolCall[] {
-  const out: NormalizedToolCall[] = [];
-  const keys = new Set<string>();
-  for (const tc of calls) {
-    const key = fingerprint(tc);
-    if (keys.has(key)) continue;
-    keys.add(key);
-    out.push(tc);
-  }
-  return out;
-}
-```
-
-**Retry by tool outcome class (not validation errors)**
-
-```typescript
-type ToolOutcome = "success" | "retryable" | "fatal" | "user_input_required";
-
-// Candidate categories only: the caller must also establish safe repetition.
-const RETRYABLE_CODES = new Set(["transient"]);
-
-function parseToolError(result: NormalizedToolResult): string | undefined {
-  if (!result.isError) return undefined;
-  try {
-    const body = JSON.parse(result.content) as { error?: string };
-    return typeof body.error === "string" ? body.error : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function classify(result: NormalizedToolResult): ToolOutcome {
-  if (!result.isError) return "success";
-  const code = parseToolError(result);
-  if (code === "user_input_required") return "user_input_required";
-  if (code && RETRYABLE_CODES.has(code)) return "retryable";
-  return "fatal";
-}
-
-async function runWithRetry(
-  run: () => Promise<NormalizedToolResult>,
-  safeToRepeat: boolean,
-): Promise<NormalizedToolResult> {
-  // MAX_TOOL_RETRIES is a validated nonnegative integer, excluding the initial call.
-  // Sketch: project sleep must support cancellation and the remaining deadline.
-  for (let retries = 0; ; retries++) {
-    const result = await run();
-    const outcome = classify(result);
-    if (outcome !== "retryable" || !safeToRepeat || retries >= MAX_TOOL_RETRIES) return result;
-    await sleep(delayMs(retries));
-  }
-}
-```
+For TypeScript loop wiring, error mapping, backoff or history trimming, read the [contracts and loop examples](reference.md). When coalescing safe reads, return a result for every original call ID. Matching arguments alone never justify deduplicating mutations.
 
 ## Anti-patterns
 

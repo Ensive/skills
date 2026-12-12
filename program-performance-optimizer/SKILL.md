@@ -52,48 +52,9 @@ Read applicable project instructions, manifests, nearby code/tests and CI. Disco
 - [ ] Add guards (timeouts, size caps) where optimization introduced buffering.
 - [ ] Stop when p95 meets target; avoid premature micro-optimizations.
 
-## Patterns
+## Implementation examples
 
-**Baseline harness**
-
-```typescript
-const t0 = performance.now();
-await runScenario(fixture);
-console.error(`scenario_ms=${(performance.now() - t0).toFixed(1)}`);
-```
-
-**Async parallel independent I/O**
-
-```typescript
-const [a, b] = await Promise.all([readA(), readB()]);
-```
-
-**Bounded LRU cache**
-
-```typescript
-import { LRUCache } from "lru-cache";
-
-const cache = new LRUCache<string, Buffer>({
-  max: 100,
-  maxSize: 10 * 1024 * 1024,
-  sizeCalculation: (buf) => buf.byteLength,
-});
-```
-
-If a runtime dependency is undesirable, use a `Map` with manual eviction at insert time — cap both entry count and total bytes and document the eviction policy.
-
-**Batch API calls**
-
-```typescript
-const chunks = chunk(items, 50);
-for (const c of chunks) await client.batch(c);
-```
-
-**Stream large file**
-
-```typescript
-const stream = createReadStream(path, { highWaterMark: 64 * 1024 });
-```
+After identifying a measurable bottleneck, read the [measurement, concurrency, cache, batching and stream examples](reference.md) for the applicable mechanism.
 
 ## Anti-patterns
 
