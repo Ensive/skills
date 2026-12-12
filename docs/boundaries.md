@@ -8,7 +8,7 @@ Generated from each skill's Handoffs section and catalog required edges. Optiona
 | [agentic-loop-engineer](../agentic-loop-engineer/SKILL.md#handoffs) | Optional | [tool-registry-architect](../tool-registry-architect/SKILL.md) | Own schemas, invocation authorization and result classification. |
 | [agentic-loop-engineer](../agentic-loop-engineer/SKILL.md#handoffs) | Optional | [prompt-engineer](../prompt-engineer/SKILL.md) | Own prompt wording and roles. |
 | [agentic-loop-engineer](../agentic-loop-engineer/SKILL.md#handoffs) | Optional | [observability-designer](../observability-designer/SKILL.md) | Define event correlation and export policy. |
-| [agentic-loop-engineer](../agentic-loop-engineer/SKILL.md#handoffs) | Optional | [integration-tester](../integration-tester/SKILL.md) | Verify loop behavior through real wiring. |
+| [agentic-loop-engineer](../agentic-loop-engineer/SKILL.md#handoffs) | Optional | [integration-tester](../integration-tester/SKILL.md) | Verify application-owned loop behavior through real wiring, including uncertain tool outcomes. |
 | [agentic-loop-engineer](../agentic-loop-engineer/SKILL.md#handoffs) | Optional | [typescript-cli-architect](../typescript-cli-architect/SKILL.md) | Map terminal outcomes to CLI exits when a CLI exists. |
 | [tool-registry-architect](../tool-registry-architect/SKILL.md#handoffs) | Optional | [agentic-loop-engineer](../agentic-loop-engineer/SKILL.md) | Choose recovery and termination from normalized outcomes. |
 | [tool-registry-architect](../tool-registry-architect/SKILL.md#handoffs) | Optional | [secure-filesystem-access](../secure-filesystem-access/SKILL.md) | Implement filesystem-capable handlers. |

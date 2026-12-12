@@ -1,7 +1,7 @@
 ---
 name: agentic-loop-engineer
 description: >-
-  Engineers reliable agent tool-calling loops with iteration caps, parallel vs
+  Engineers application-owned tool-calling loops with iteration caps, parallel vs
   sequential execution, tool-class retry classification, tool-error shaping,
   history growth control, token budgets, and deterministic termination. Use when
   building an agent runner, agent harness, ReAct loop, tool dispatcher, "tool
@@ -9,7 +9,7 @@ description: >-
   tool errors, or "when to stop the agent". HTTP 429/5xx and provider retries:
   llm-client-architect only. Tool-result recovery and tool-class
   backoff belong here; argument validation, schemas and capability flags belong to
-  tool-registry-architect.
+  tool-registry-architect. Exclude running an assistant’s own /goal or /loop commands.
 ---
 
 # Agentic Loop Engineer
@@ -19,6 +19,8 @@ description: >-
 Read applicable project instructions, manifests, nearby code/tests and CI. Discover paths, runtime, contracts, data restrictions and commands with working directories. Preserve existing stack choices; adapt the examples to those conventions. Use a reversible step when context is incomplete; ask only when behavior or authorization blocks it. Optional neighbors are not prerequisites.
 
 ## When to use
+
+Use this when the project controls what happens after a model requests a tool. For example, a payment tool times out and the application must reconcile its outcome before retrying. If the task is simply to keep a coding assistant working or schedule a recurring check, use the host’s own controls.
 
 - User implements a while-loop that calls LLM then executes tools until done.
 - User hits runaway loops, duplicate tool calls, or unbounded message history.
@@ -230,5 +232,5 @@ Required sibling skills: none. Local references are implementation examples, inc
 - Optional: `tool-registry-architect` — Own schemas, invocation authorization and result classification.
 - Optional: `prompt-engineer` — Own prompt wording and roles.
 - Optional: `observability-designer` — Define event correlation and export policy.
-- Optional: `integration-tester` — Verify loop behavior through real wiring.
+- Optional: `integration-tester` — Verify application-owned loop behavior through real wiring, including uncertain tool outcomes.
 - Optional: `typescript-cli-architect` — Map terminal outcomes to CLI exits when a CLI exists.

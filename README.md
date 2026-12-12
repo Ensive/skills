@@ -16,7 +16,7 @@ Integration testing, observability, configuration and model clients have complet
 <!-- catalog:start -->
 | Skill | Purpose and trigger |
 | --- | --- |
-| [agentic-loop-engineer](agentic-loop-engineer/SKILL.md) | Engineers reliable agent tool-calling loops with iteration caps, parallel vs sequential execution, tool-class retry classification, tool-error shaping, history growth control, token budgets, and deterministic termination. |
+| [agentic-loop-engineer](agentic-loop-engineer/SKILL.md) | Engineers application-owned tool-calling loops with iteration caps, parallel vs sequential execution, tool-class retry classification, tool-error shaping, history growth control, token budgets, and deterministic termination. |
 | [tool-registry-architect](tool-registry-architect/SKILL.md) | Designs the tool registry for an agent runner: typed tool schemas (Zod or JSON Schema), capability flags (read/write/exec/network), input validation, per-tool timeouts with AbortSignal propagation, normalized result shape, and audit logging. |
 | [secure-filesystem-access](secure-filesystem-access/SKILL.md) | Designs and reviews safe filesystem access for agents and CLIs: workspace roots, input-boundary decoding, control-byte rejection, realpath and symlink escape defenses, O_NOFOLLOW, same-descriptor metadata checks with explicit race limitations, bounded reads, write-parent checks, threat-aware scoped caches, size and MIME guards, temp-directory isolation, and sandbox options (subprocess, container, chroot). |
 | [config-and-env-designer](config-and-env-designer/SKILL.md) | Design validated configuration and secret handling for TypeScript or Python applications. |
