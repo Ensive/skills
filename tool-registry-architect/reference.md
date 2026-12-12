@@ -8,7 +8,6 @@ Use existing project contracts. The TypeScript/Zod recipe below uses illustrativ
 
 ```typescript
 import { z } from "zod";
-import { zodToJsonSchema } from "zod-to-json-schema";
 import type { NormalizedToolResult } from "../agent/types";
 import { resolveInside, readBounded } from "../fs/workspace";
 
@@ -44,7 +43,7 @@ export const readFileTool: ToolDefinition<{ path: string; maxBytes?: number }> =
 };
 ```
 
-If `zod-to-json-schema` is unavailable, emit a minimal JSON Schema manually or use `@asteasolutions/zod-to-openapi` — do not leave `zodToJsonSchema` undefined.
+This example uses [Zod 4 input schema conversion](https://zod.dev/json-schema). For another version, use its compatible converter and check the emitted schema against accepted inputs. Reject unrepresentable tool schemas before exposing them to a provider.
 
 **Registry with capability gating and per-tool timeout**
 
@@ -70,7 +69,7 @@ export class ToolRegistry {
     return [...this.tools.values()].filter(t => [...t.capabilities].every(cap => granted.has(cap))).map((t) => ({
       name: t.name,
       description: t.description,
-      inputSchema: zodToJsonSchema(t.schema),
+      inputSchema: z.toJSONSchema(t.schema, { io: "input" }),
     }));
   }
 
