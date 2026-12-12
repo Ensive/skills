@@ -155,6 +155,27 @@ class SocketTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(calls, [0])
                     self.assertEqual(app.state.results, [])
 
+    async def test_limit_with_cleanup_error_records_one_failure_without_fallback(self):
+        for error in (ValueError, RetryableProviderError):
+            with self.subTest(error=error):
+                calls = []
+
+                async def provider(attempt):
+                    calls.append(attempt)
+                    try:
+                        yield "x" * 257
+                    finally:
+                        raise error("synthetic cleanup failure")
+
+                app = create_app(None, stream_provider=provider)
+                async with live(app) as client:
+                    expected = [(1, "failed", {
+                        "attempt_tokens": [None], "known_tokens": 0, "total_tokens": None})]
+                    self.assertEqual(await read(client), expected)
+                    self.assertEqual(await read(client), expected)
+                    self.assertEqual(calls, [0])
+                    self.assertEqual(app.state.results, [])
+
     async def test_disconnect_before_headers_records_terminal_without_starting_provider(self):
         paused, released = asyncio.Event(), asyncio.Event()
         calls = []

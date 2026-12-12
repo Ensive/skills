@@ -44,6 +44,7 @@ def add_stream(app, provider):
         parts = []
         for attempt in (0, 1):
             attempts.append(None)
+            failed = False
             try:
                 async with aclosing(provider_items(attempt)) as source:
                     async for item in source:
@@ -52,13 +53,15 @@ def add_stream(app, provider):
                             attempts[attempt] = item
                         else:
                             if len(parts) == 8 or len(item) > 256:
-                                yield finish("failed")
-                                return
+                                failed = True
+                                break  # Close the provider before recording a terminal event.
                             parts.append(item)
                             yield record("delta", item)
             except _ProviderFailure as error:
-                if attempt == 0 and not parts and isinstance(error.__cause__, RetryableProviderError):
+                if not failed and attempt == 0 and not parts and isinstance(error.__cause__, RetryableProviderError):
                     continue
+                failed = True
+            if failed:
                 yield finish("failed")
                 return
             app.state.results.append("".join(parts))

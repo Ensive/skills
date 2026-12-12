@@ -57,10 +57,19 @@ export class ToolRegistry {
 
   register<I>(def: ToolDefinition<I>): void {
     if (this.frozen) throw new Error("registry frozen");
-    const tool = { ...def, capabilities: new Set(def.capabilities) };
-    for (const cap of tool.capabilities) {
+    const capabilities = new Set(def.capabilities);
+    for (const cap of capabilities) {
       if (!this.granted.has(cap)) return; // silently drop; not visible to model
     }
+    // Capture getters and prototype methods as well as plain object fields.
+    const tool: ToolDefinition<I> = {
+      name: def.name,
+      description: def.description,
+      schema: def.schema,
+      capabilities,
+      timeoutMs: def.timeoutMs,
+      handler: def.handler.bind(def),
+    };
     this.tools.set(tool.name, tool as ToolDefinition<unknown>);
   }
 

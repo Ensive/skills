@@ -71,6 +71,23 @@ test("registered permissions and handler survive edits to the source definition"
   assert.equal((await registry.run("read_file", input, ctx)).content, "original");
 });
 
+test("class-based definitions retain getters and the handler receiver", async () => {
+  class Echo {
+    #prefix = "test:";
+    get name() { return "echo"; }
+    description = "Fixture";
+    schema = readFileTool.schema;
+    capabilities = new Set(ctx.granted);
+    timeoutMs = 100;
+    async handler({ path }: { path: string }) { return this.#prefix + path; }
+  }
+  const registry = new ToolRegistry(ctx.granted);
+  registry.register(new Echo());
+  registry.freeze();
+  assert.deepEqual(await registry.run("echo", { path: "ok" }, ctx),
+    { id: "call", content: "test:ok", isError: false });
+});
+
 test("synthetic secrets in thrown values stay out of public errors", async () => {
   const registry = new ToolRegistry(ctx.granted);
   for (const [i, value] of [new Error(secret), secret, { secret }].entries()) {
