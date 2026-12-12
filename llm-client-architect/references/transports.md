@@ -42,4 +42,6 @@ For LangGraph, inspect installed version and existing `stream`/`astream` or even
 - Bound slow-consumer buffers; choose pause/drop/abort behavior consistent with the application.
 - Revalidate authorization on reconnect and never execute a repeated mutating tool effect automatically.
 
+One bounded test policy uses a single run, records each frame before sending it, and permits replay only after a terminal event. Reconnecting with the last processed ID returns later frames from the log without starting another provider attempt or committing another result. Reject an unknown cursor. A disconnect can leave an unsent frame in the log, so verify recovery against the client's acknowledged position. Test a fallback before the first delta separately from a failure after partial output. Keep the known token subtotal by attempt and leave the full total unknown if any attempt lacks usage.
+
 Checked 2026-10-30: [WHATWG SSE](https://html.spec.whatwg.org/multipage/server-sent-events.html), [HTTPX async](https://www.python-httpx.org/async/), [Python cancellation/timeouts](https://docs.python.org/3/library/asyncio-task.html), [LangGraph streaming](https://docs.langchain.com/oss/python/langgraph/streaming).
